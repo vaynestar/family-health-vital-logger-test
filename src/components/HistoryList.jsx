@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getBPCategory } from '../lib/bpCategory';
+import { getBPCategory } from '../lib/bpCategory.js';
 import { History, Download, Trash2, Pencil, Cloud, CloudOff, Calendar as CalendarIcon, ChevronDown, ChevronUp } from 'lucide-react';
 
 export default function HistoryList({

@@ -1,5 +1,5 @@
 import React from 'react';
-import { getBPCategory } from '../lib/bpCategory';
+import { getBPCategory } from '../lib/bpCategory.js';
 import { Activity, Heart, Calendar, AlertCircle, Pencil } from 'lucide-react';
 
 export default function HeroReadingCard({ latestRecord, onEditRecord }) {

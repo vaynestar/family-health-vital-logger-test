@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getBPCategory } from '../lib/bpCategory';
+import { getBPCategory } from '../lib/bpCategory.js';
 import { X, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Activity, Heart } from 'lucide-react';
 
 export default function CalendarModal({ isOpen, onClose, records = [] }) {

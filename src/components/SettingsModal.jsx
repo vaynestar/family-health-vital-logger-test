@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Key, FileSpreadsheet, LogIn, Sparkles, ShieldCheck, CheckCircle2, Link2, Copy, Check } from 'lucide-react';
-import { createHealthSpreadsheet, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets';
+import { createHealthSpreadsheet, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets.js';
 
 export default function SettingsModal({ isOpen, onClose, onSaveSettings }) {
   const [webhookUrl, setWebhookUrl] = useState('');

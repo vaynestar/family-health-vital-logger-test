@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getBPCategory } from '../lib/bpCategory';
+import { getBPCategory } from '../lib/bpCategory.js';
 import { Check, X, Plus, Minus, Heart, Activity, FileText, RotateCcw, Calculator, Layers } from 'lucide-react';
 
 export default function ParseConfirmModal({
@@ -214,7 +214,7 @@ export default function ParseConfirmModal({
               />
               <button
                 onClick={() => setHeartRate(prev => Math.min(220, prev + 1))}
-                className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white font-black text-2xl flex items-center justify-center border border-slate-700 active:scale-95"
+                className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white font-black text-xl flex items-center justify-center border border-slate-700 active:scale-95"
               >
                 <Plus className="w-4 h-4" />
               </button>
