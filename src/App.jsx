@@ -4,12 +4,13 @@ import HeroReadingCard from './components/HeroReadingCard.jsx';
 import VoiceMicButton from './components/VoiceMicButton.jsx';
 import ParseConfirmModal from './components/ParseConfirmModal.jsx';
 import ManualEntryModal from './components/ManualEntryModal.jsx';
+import EditRecordModal from './components/EditRecordModal.jsx';
 import MachineGuideModal from './components/MachineGuideModal.jsx';
 import CalendarModal from './components/CalendarModal.jsx';
 import HistoryList from './components/HistoryList.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 
-import { saveRecord, getAllRecords, deleteRecord, markAsSynced } from './lib/db.js';
+import { saveRecord, updateRecord, getAllRecords, deleteRecord, markAsSynced } from './lib/db.js';
 import { parseSpeechTranscript, localExtractVitals } from './lib/gemini.js';
 import { isSpeechSupported, createSpeechRecognizer } from './lib/speechRecognition.js';
 import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
@@ -21,6 +22,8 @@ export default function App() {
   const [transcript, setTranscript] = useState('');
   const [speechError, setSpeechError] = useState('');
   const [parsedResult, setParsedResult] = useState(null);
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [showManualModal, setShowManualModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -211,6 +214,44 @@ export default function App() {
     }
   };
 
+  const handleOpenEditRecord = (rec) => {
+    setEditingRecord(rec);
+    setShowEditModal(true);
+  };
+
+  const handleSaveEditedRecord = async (updatedRec) => {
+    try {
+      await updateRecord(updatedRec);
+      setShowEditModal(false);
+      setEditingRecord(null);
+
+      const webhookUrl = localStorage.getItem('gdrive_webhook_url');
+      const sheetId = localStorage.getItem('gdrive_sheet_id');
+      const token = getStoredAccessToken();
+
+      if (webhookUrl || (sheetId && token)) {
+        setSyncStatus('syncing');
+        try {
+          if (webhookUrl) {
+            await sendRecordViaWebhook(updatedRec, webhookUrl);
+            await markAsSynced(updatedRec.id);
+          } else {
+            await appendRecordToSheet(sheetId, updatedRec, token);
+            await markAsSynced(updatedRec.id);
+          }
+          setSyncStatus('synced');
+        } catch (syncErr) {
+          console.warn('Sync edited record error:', syncErr);
+          setSyncStatus('offline');
+        }
+      }
+
+      await loadRecords();
+    } catch (err) {
+      alert(`更新保存失败: ${err.message}`);
+    }
+  };
+
   const handleDeleteRecord = async (id) => {
     if (window.confirm('确定要删除这条健康记录吗？')) {
       await deleteRecord(id);
@@ -260,7 +301,7 @@ export default function App() {
           </button>
         </div>
 
-        <HeroReadingCard latestRecord={latestRecord} />
+        <HeroReadingCard latestRecord={latestRecord} onEditRecord={handleOpenEditRecord} />
 
         <VoiceMicButton
           isListening={isListening}
@@ -274,6 +315,7 @@ export default function App() {
 
         <HistoryList
           records={records}
+          onEditRecord={handleOpenEditRecord}
           onDeleteRecord={handleDeleteRecord}
           onSyncRecord={syncPendingRecords}
           onExportCSV={handleExportCSV}
@@ -303,6 +345,16 @@ export default function App() {
         isOpen={showManualModal}
         onClose={() => setShowManualModal(false)}
         onSave={handleConfirmRecordSave}
+      />
+
+      <EditRecordModal
+        isOpen={showEditModal}
+        record={editingRecord}
+        onClose={() => {
+          setShowEditModal(false);
+          setEditingRecord(null);
+        }}
+        onSave={handleSaveEditedRecord}
       />
 
       <MachineGuideModal

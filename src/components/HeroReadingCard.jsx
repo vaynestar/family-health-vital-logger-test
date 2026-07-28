@@ -1,8 +1,8 @@
 import React from 'react';
 import { getBPCategory } from '../lib/bpCategory';
-import { Activity, Heart, Calendar, AlertCircle } from 'lucide-react';
+import { Activity, Heart, Calendar, AlertCircle, Pencil } from 'lucide-react';
 
-export default function HeroReadingCard({ latestRecord }) {
+export default function HeroReadingCard({ latestRecord, onEditRecord }) {
   if (!latestRecord) {
     return (
       <div className="bg-slate-900 border-2 border-dashed border-slate-800 rounded-2xl p-4 sm:p-6 text-center my-2 shadow-lg">
@@ -29,7 +29,7 @@ export default function HeroReadingCard({ latestRecord }) {
       {/* Background Accent Glow */}
       <div className={`absolute -right-16 -top-16 w-48 h-48 rounded-full blur-3xl opacity-20 pointer-events-none ${category.dotColor}`} />
 
-      {/* Top Bar: Title & Category Status Badge */}
+      {/* Top Bar: Title & Category Status Badge & Edit Button */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <span className={`w-3 h-3 rounded-full ${category.dotColor} animate-ping`} />
@@ -39,9 +39,21 @@ export default function HeroReadingCard({ latestRecord }) {
           </span>
         </div>
 
-        {/* Clinical Status Badge */}
-        <div className={`px-3 py-1 rounded-full text-xs sm:text-sm font-extrabold border shadow flex items-center gap-1.5 ${category.color}`}>
-          <span>{category.label}</span>
+        <div className="flex items-center gap-2">
+          {onEditRecord && (
+            <button
+              onClick={() => onEditRecord(latestRecord)}
+              className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 hover:bg-sky-950 text-sky-400 border border-slate-700 hover:border-sky-700 flex items-center gap-1 active:scale-95 transition-all"
+            >
+              <Pencil className="w-3 h-3" />
+              <span>改时间/数据</span>
+            </button>
+          )}
+
+          {/* Clinical Status Badge */}
+          <div className={`px-3 py-1 rounded-full text-xs sm:text-sm font-extrabold border shadow flex items-center gap-1.5 ${category.color}`}>
+            <span>{category.label}</span>
+          </div>
         </div>
       </div>
 

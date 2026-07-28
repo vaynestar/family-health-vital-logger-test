@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { getBPCategory } from '../lib/bpCategory';
-import { History, Download, Trash2, Cloud, CloudOff, Calendar as CalendarIcon, ChevronDown, ChevronUp } from 'lucide-react';
+import { History, Download, Trash2, Pencil, Cloud, CloudOff, Calendar as CalendarIcon, ChevronDown, ChevronUp } from 'lucide-react';
 
 export default function HistoryList({
   records,
+  onEditRecord,
   onDeleteRecord,
   onSyncRecord,
   onExportCSV,
@@ -62,6 +63,7 @@ export default function HistoryList({
         {displayedRecords.map((record) => {
           const category = getBPCategory(record.systolic, record.diastolic);
           const dateStr = new Date(record.timestamp).toLocaleString('zh-CN', {
+            year: 'numeric',
             month: '2-digit',
             day: '2-digit',
             hour: '2-digit',
@@ -114,11 +116,22 @@ export default function HistoryList({
                 )}
               </div>
 
-              {/* Actions */}
+              {/* Actions: Edit & Delete */}
               <div className="flex items-center gap-2 self-end sm:self-center">
+                <button
+                  onClick={() => onEditRecord(record)}
+                  aria-label="修改记录与日期"
+                  title="修改记录与日期"
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-sky-950 text-slate-300 hover:text-sky-300 border border-slate-800 hover:border-sky-800 transition-all active:scale-95 flex items-center gap-1 text-xs font-bold"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-sky-400" />
+                  <span>改时间/数据</span>
+                </button>
+
                 <button
                   onClick={() => onDeleteRecord(record.id)}
                   aria-label="删除记录"
+                  title="删除记录"
                   className="p-2 rounded-xl bg-slate-900 hover:bg-rose-950 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-800 transition-all active:scale-95"
                 >
                   <Trash2 className="w-4 h-4" />

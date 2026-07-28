@@ -36,6 +36,22 @@ export async function saveRecord(record) {
   return recordToSave;
 }
 
+export async function updateRecord(record) {
+  const db = await initDB();
+  const recordToSave = {
+    id: record.id,
+    timestamp: record.timestamp,
+    systolic: Number(record.systolic),
+    diastolic: Number(record.diastolic),
+    heart_rate: Number(record.heart_rate),
+    notes: record.notes || '',
+    synced: false // Reset synced so changes re-sync if needed
+  };
+
+  await db.put(STORE_NAME, recordToSave);
+  return recordToSave;
+}
+
 export async function getAllRecords() {
   const db = await initDB();
   const records = await db.getAllFromIndex(STORE_NAME, 'timestamp');

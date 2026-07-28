@@ -23,7 +23,7 @@ export default function VoiceMicButton({
         </p>
       </div>
 
-      {/* Prominent Standard Speech Reference Box */}
+      {/* Prominent Standard Speech Reference Box (Fixed Height, No Layout Shift) */}
       <div className="bg-slate-950/90 border border-slate-800 rounded-2xl p-3 my-2 text-left space-y-1.5 shadow-inner">
         <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
           <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
@@ -45,24 +45,7 @@ export default function VoiceMicButton({
         </div>
       </div>
 
-      {/* Live Chinese Speech Preview Box */}
-      {(transcript || isListening) && (
-        <div className={`my-2 p-3 rounded-2xl border transition-all shadow-inner text-left ${
-          isListening
-            ? 'bg-rose-950/80 border-rose-600 text-rose-100 animate-pulse'
-            : 'bg-slate-950 border-slate-700 text-slate-100'
-        }`}>
-          <div className="text-[11px] font-bold uppercase tracking-wider mb-1 flex items-center gap-1 text-amber-400">
-            <Volume2 className="w-3.5 h-3.5 text-rose-400 animate-bounce" />
-            <span>{isListening ? '实时捕捉语音声音：' : '捕获的内容：'}</span>
-          </div>
-          <div className="text-lg sm:text-xl font-black leading-snug tracking-wide min-h-[2.5rem] flex items-center">
-            {transcript ? `“ ${transcript} ”` : <span className="text-slate-500 font-medium italic">请大声说话...</span>}
-          </div>
-        </div>
-      )}
-
-      {/* Massive Senior Touch Microphone Button */}
+      {/* Massive Senior Touch Microphone Button (Fixed Position: NEVER shifts when clicked!) */}
       <div className="my-4 flex justify-center items-center">
         <button
           onClick={isListening ? onStopListening : onStartListening}
@@ -102,6 +85,23 @@ export default function VoiceMicButton({
           )}
         </button>
       </div>
+
+      {/* Live Speech Preview Box (Placed BELOW Mic Button to prevent pushing mic down!) */}
+      {(transcript || isListening) && (
+        <div className={`my-2 p-3 rounded-2xl border transition-all shadow-inner text-left ${
+          isListening
+            ? 'bg-rose-950/80 border-rose-600 text-rose-100 animate-pulse'
+            : 'bg-slate-950 border-slate-700 text-slate-100'
+        }`}>
+          <div className="text-[11px] font-bold uppercase tracking-wider mb-1 flex items-center gap-1 text-amber-400">
+            <Volume2 className="w-3.5 h-3.5 text-rose-400 animate-bounce" />
+            <span>{isListening ? '实时捕捉语音声音：' : '捕获的内容：'}</span>
+          </div>
+          <div className="text-lg sm:text-xl font-black leading-snug tracking-wide min-h-[2.5rem] flex items-center">
+            {transcript ? `“ ${transcript} ”` : <span className="text-slate-500 font-medium italic">请大声说话...</span>}
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="bg-rose-950/80 border border-rose-700 text-rose-200 text-xs font-semibold rounded-xl p-2.5 my-2 max-w-md mx-auto">
