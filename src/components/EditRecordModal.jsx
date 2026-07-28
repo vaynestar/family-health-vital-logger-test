@@ -20,6 +20,9 @@ export default function EditRecordModal({
   const [isListeningDate, setIsListeningDate] = useState(false);
   const [dateTranscript, setDateTranscript] = useState('');
 
+  // Voice editing notes state
+  const [isListeningNotes, setIsListeningNotes] = useState(false);
+
   useEffect(() => {
     if (record && isOpen) {
       setSystolic(Number(record.systolic) || 120);
@@ -48,7 +51,7 @@ export default function EditRecordModal({
   // Voice Date Handler
   const handleVoiceEditDate = () => {
     if (!isSpeechSupported()) {
-      alert('当前浏览器不支持语音识别，请直接下拉选择日期');
+      alert('当前浏览器不支持语音识别');
       return;
     }
 
@@ -74,6 +77,36 @@ export default function EditRecordModal({
         recognizer.start();
       } catch (e) {
         setIsListeningDate(false);
+      }
+    }
+  };
+
+  // Voice Notes Handler
+  const handleVoiceNotes = () => {
+    if (!isSpeechSupported()) {
+      alert('当前浏览器不支持语音识别');
+      return;
+    }
+
+    if (isListeningNotes) {
+      setIsListeningNotes(false);
+      return;
+    }
+
+    const recognizer = createSpeechRecognizer({
+      onStart: () => setIsListeningNotes(true),
+      onResult: ({ transcript }) => {
+        setNotes(transcript);
+      },
+      onError: () => setIsListeningNotes(false),
+      onEnd: () => setIsListeningNotes(false)
+    });
+
+    if (recognizer) {
+      try {
+        recognizer.start();
+      } catch (e) {
+        setIsListeningNotes(false);
       }
     }
   };
@@ -317,18 +350,35 @@ export default function EditRecordModal({
               </div>
             </div>
 
-            {/* Notes */}
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
-              <div className="flex items-center gap-1.5 text-slate-300 font-bold text-xs mb-1">
-                <FileText className="w-3.5 h-3.5 text-amber-400" />
-                <span>备注说明</span>
+            {/* Notes with Voice Input Button */}
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-slate-300 font-bold text-xs">
+                  <FileText className="w-3.5 h-3.5 text-amber-400" />
+                  <span>备注说明 (选填，支持键盘打字或语音输入)</span>
+                </div>
+                
+                {/* Voice Input Button for Remark */}
+                <button
+                  type="button"
+                  onClick={handleVoiceNotes}
+                  className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 border transition-all active:scale-95 ${
+                    isListeningNotes
+                      ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
+                      : 'bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {isListeningNotes ? <Volume2 className="w-3.5 h-3.5 animate-bounce" /> : <Mic className="w-3.5 h-3.5 text-amber-400" />}
+                  <span>{isListeningNotes ? '说备注中...' : '🎤 语音填备注'}</span>
+                </button>
               </div>
+
               <input
                 type="text"
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
-                placeholder="例如：修改日期，服药记录"
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 text-xs font-medium focus:outline-none focus:border-sky-400"
+                placeholder="支持键盘输入或点击上按钮语音读出 (如：早上服药)"
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 text-xs font-medium focus:outline-none focus:border-amber-400"
               />
             </div>
 

@@ -1,18 +1,49 @@
 import React, { useState } from 'react';
 import { getBPCategory } from '../lib/bpCategory.js';
-import { Check, X, Keyboard, Activity, Heart, FileText } from 'lucide-react';
+import { Check, X, Keyboard, Activity, Heart, FileText, Mic, Volume2 } from 'lucide-react';
+import { isSpeechSupported, createSpeechRecognizer } from '../lib/speechRecognition.js';
 
 export default function ManualEntryModal({ isOpen, onClose, onSave }) {
   const [systolic, setSystolic] = useState('120');
   const [diastolic, setDiastolic] = useState('80');
   const [heartRate, setHeartRate] = useState('75');
   const [notes, setNotes] = useState('');
+  const [isListeningNotes, setIsListeningNotes] = useState(false);
 
   if (!isOpen) return null;
 
   const sysNum = Number(systolic) || 120;
   const diaNum = Number(diastolic) || 80;
   const category = getBPCategory(sysNum, diaNum);
+
+  const handleVoiceNotes = () => {
+    if (!isSpeechSupported()) {
+      alert('当前浏览器不支持语音识别');
+      return;
+    }
+
+    if (isListeningNotes) {
+      setIsListeningNotes(false);
+      return;
+    }
+
+    const recognizer = createSpeechRecognizer({
+      onStart: () => setIsListeningNotes(true),
+      onResult: ({ transcript }) => {
+        setNotes(transcript);
+      },
+      onError: () => setIsListeningNotes(false),
+      onEnd: () => setIsListeningNotes(false)
+    });
+
+    if (recognizer) {
+      try {
+        recognizer.start();
+      } catch (e) {
+        setIsListeningNotes(false);
+      }
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -113,12 +144,28 @@ export default function ManualEntryModal({ isOpen, onClose, onSave }) {
             </div>
           </div>
 
-          {/* Notes */}
-          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4">
-            <label className="text-slate-300 font-bold text-sm flex items-center gap-2 mb-1">
-              <FileText className="w-5 h-5 text-amber-400" />
-              备注信息 (选填)
-            </label>
+          {/* Notes with Voice Input */}
+          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-slate-300 font-bold text-sm flex items-center gap-2">
+                <FileText className="w-5 h-5 text-amber-400" />
+                备注信息 (选填，打字或语音)
+              </label>
+
+              <button
+                type="button"
+                onClick={handleVoiceNotes}
+                className={`px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 border transition-all active:scale-95 ${
+                  isListeningNotes
+                    ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
+                    : 'bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800'
+                }`}
+              >
+                {isListeningNotes ? <Volume2 className="w-3.5 h-3.5 animate-bounce" /> : <Mic className="w-3.5 h-3.5 text-amber-400" />}
+                <span>{isListeningNotes ? '说备注中...' : '🎤 语音填备注'}</span>
+              </button>
+            </div>
+
             <input
               type="text"
               value={notes}

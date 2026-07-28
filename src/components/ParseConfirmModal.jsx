@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getBPCategory } from '../lib/bpCategory.js';
-import { Check, X, Plus, Minus, Heart, Activity, FileText, RotateCcw, Calculator, Layers } from 'lucide-react';
+import { Check, X, Plus, Minus, Heart, Activity, FileText, RotateCcw, Calculator, Layers, Mic, Volume2 } from 'lucide-react';
+import { isSpeechSupported, createSpeechRecognizer } from '../lib/speechRecognition.js';
 
 export default function ParseConfirmModal({
   parsedResult,
@@ -12,6 +13,7 @@ export default function ParseConfirmModal({
   const [diastolic, setDiastolic] = useState(80);
   const [heartRate, setHeartRate] = useState(72);
   const [notes, setNotes] = useState('');
+  const [isListeningNotes, setIsListeningNotes] = useState(false);
   
   // Multi-round drafts storage
   const [rounds, setRounds] = useState([]);
@@ -60,6 +62,35 @@ export default function ParseConfirmModal({
     setDiastolic(avgDia);
     setHeartRate(avgHr);
     setNotes(`前${rounds.length}次测量平均值 (${avgSys}/${avgDia} mmHg, ${avgHr}bpm)`);
+  };
+
+  const handleVoiceNotes = () => {
+    if (!isSpeechSupported()) {
+      alert('当前浏览器不支持语音识别');
+      return;
+    }
+
+    if (isListeningNotes) {
+      setIsListeningNotes(false);
+      return;
+    }
+
+    const recognizer = createSpeechRecognizer({
+      onStart: () => setIsListeningNotes(true),
+      onResult: ({ transcript }) => {
+        setNotes(transcript);
+      },
+      onError: () => setIsListeningNotes(false),
+      onEnd: () => setIsListeningNotes(false)
+    });
+
+    if (recognizer) {
+      try {
+        recognizer.start();
+      } catch (e) {
+        setIsListeningNotes(false);
+      }
+    }
   };
 
   const handleSave = () => {
@@ -125,7 +156,7 @@ export default function ParseConfirmModal({
           状态分类：{category.label}
         </div>
 
-        {/* Value Fine-Tuning Grid (Compact single screen) */}
+        {/* Value Fine-Tuning Grid */}
         <div className="space-y-2.5">
           
           {/* Systolic (高压) */}
@@ -221,17 +252,33 @@ export default function ParseConfirmModal({
             </div>
           </div>
 
-          {/* Notes */}
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
-            <div className="flex items-center gap-1.5 text-slate-300 font-bold text-xs mb-1">
-              <FileText className="w-4 h-4 text-amber-400" />
-              <span>备注说明 (选填)</span>
+          {/* Notes with Voice Input */}
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-slate-300 font-bold text-xs">
+                <FileText className="w-4 h-4 text-amber-400" />
+                <span>备注说明 (选填，打字或语音输入)</span>
+              </div>
+              
+              <button
+                type="button"
+                onClick={handleVoiceNotes}
+                className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 border transition-all active:scale-95 ${
+                  isListeningNotes
+                    ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
+                    : 'bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800'
+                }`}
+              >
+                {isListeningNotes ? <Volume2 className="w-3.5 h-3.5 animate-bounce" /> : <Mic className="w-3.5 h-3.5 text-amber-400" />}
+                <span>{isListeningNotes ? '说备注中...' : '🎤 语音填备注'}</span>
+              </button>
             </div>
+
             <input
               type="text"
               value={notes}
               onChange={e => setNotes(e.target.value)}
-              placeholder="例如：早上服药"
+              placeholder="支持打字或点击按钮语音读出 (如：早上服药)"
               className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 text-xs font-medium focus:outline-none focus:border-amber-400"
             />
           </div>
