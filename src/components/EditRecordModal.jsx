@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getBPCategory } from '../lib/bpCategory.js';
-import { Check, X, Plus, Minus, Heart, Activity, FileText, Calendar, Clock, Mic, Volume2 } from 'lucide-react';
+import { Check, X, Plus, Minus, Heart, Activity, FileText, Calendar, Clock, Mic, Volume2, Sparkles, MessageSquare } from 'lucide-react';
 import { formatToDatetimeLocal, parseSpokenDate } from '../lib/dateParser.js';
 import { isSpeechSupported, createSpeechRecognizer } from '../lib/speechRecognition.js';
 
@@ -111,70 +111,112 @@ export default function EditRecordModal({
 
         <form onSubmit={handleSave} className="mt-3 space-y-3">
 
-          {/* Date & Time Picker Section */}
-          <div className="bg-slate-950 border border-sky-500/40 rounded-2xl p-3 space-y-2">
+          {/* Prominent Senior-Friendly Voice & Date Section */}
+          <div className="bg-slate-950 border-2 border-sky-500/50 rounded-2xl p-3.5 space-y-3 shadow-lg">
+            
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-sky-400 flex items-center gap-1.5">
-                <Calendar className="w-4 h-4" /> 测量时间 (支持选择或口述修改)
+              <label className="text-xs font-black text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Calendar className="w-4 h-4 text-sky-400" />
+                <span>修改测量日期时间</span>
               </label>
-
-              {/* Voice Date Button */}
-              <button
-                type="button"
-                onClick={handleVoiceEditDate}
-                className={`px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 border transition-all active:scale-95 ${
-                  isListeningDate
-                    ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
-                    : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                {isListeningDate ? <Volume2 className="w-3.5 h-3.5 animate-bounce" /> : <Mic className="w-3.5 h-3.5 text-rose-400" />}
-                <span>{isListeningDate ? '请说日期...' : '语音改日期'}</span>
-              </button>
+              <span className="text-[10px] text-slate-400 font-bold bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800">
+                支持语音/选择
+              </span>
             </div>
 
+            {/* Highly Visible Prominent Voice Change Button */}
+            <button
+              type="button"
+              onClick={handleVoiceEditDate}
+              className={`w-full py-3 px-4 rounded-2xl border-2 flex items-center justify-center gap-2.5 transition-all shadow-lg active:scale-95 ${
+                isListeningDate
+                  ? 'bg-rose-600 border-rose-400 text-white animate-pulse shadow-rose-950/80'
+                  : 'bg-gradient-to-r from-sky-600 via-sky-500 to-teal-500 hover:from-sky-500 hover:to-teal-400 border-sky-300/40 text-white shadow-sky-950/80 font-black'
+              }`}
+            >
+              {isListeningDate ? (
+                <>
+                  <Volume2 className="w-6 h-6 text-white animate-bounce shrink-0" />
+                  <span className="text-base font-extrabold tracking-wide">正在倾听... 请说修改日期</span>
+                </>
+              ) : (
+                <>
+                  <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                    <Mic className="w-5 h-5 text-white drop-shadow" />
+                  </div>
+                  <span className="text-base sm:text-lg font-black tracking-wide">
+                    🎙️ 点击按键：用语音改日期
+                  </span>
+                </>
+              )}
+            </button>
+
+            {/* Live Speech Recognition Feedback */}
             {dateTranscript && (
-              <div className="text-xs text-amber-300 font-medium bg-slate-900 p-2 rounded-lg border border-slate-800">
-                🗣️ 已识别：“{dateTranscript}”
+              <div className="text-xs text-amber-300 font-bold bg-slate-900/90 p-2.5 rounded-xl border border-amber-500/40 flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>已识别人声：“{dateTranscript}”</span>
               </div>
             )}
 
-            {/* Datetime Input */}
-            <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
-              <Clock className="w-4 h-4 text-slate-400 shrink-0" />
-              <input
-                type="datetime-local"
-                value={datetimeStr}
-                onChange={e => setDatetimeStr(e.target.value)}
-                className="w-full bg-transparent text-white font-bold text-sm focus:outline-none [color-scheme:dark]"
-              />
+            {/* Quick Speech Examples Helper Tags */}
+            <div className="text-[11px] text-slate-400 font-semibold space-y-1">
+              <div className="flex items-center gap-1 text-slate-400">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>口述示范：直接说出以下任意词汇即可自动更新</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-emerald-300 font-bold text-[11px]">“昨天”</span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-sky-300 font-bold text-[11px]">“前天”</span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-amber-300 font-bold text-[11px]">“7月20日 15点”</span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-rose-300 font-bold text-[11px]">“3天前”</span>
+              </div>
             </div>
 
-            {/* Quick Date Presets */}
-            <div className="flex items-center gap-1.5 pt-1">
-              <span className="text-[11px] text-slate-500 font-bold">快捷选项：</span>
-              <button
-                type="button"
-                onClick={() => setPresetDay(0)}
-                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 active:scale-95"
-              >
-                📅 今天
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetDay(1)}
-                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 active:scale-95"
-              >
-                ⏪ 昨天
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetDay(2)}
-                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 active:scale-95"
-              >
-                ⏪ 前天
-              </button>
+            {/* Manual Datetime Input Divider */}
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400 font-bold">
+                <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-slate-400" /> 或下拉直接选择精准时间：</span>
+              </div>
+
+              {/* Datetime Input */}
+              <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
+                <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
+                <input
+                  type="datetime-local"
+                  value={datetimeStr}
+                  onChange={e => setDatetimeStr(e.target.value)}
+                  className="w-full bg-transparent text-white font-black text-sm focus:outline-none [color-scheme:dark]"
+                />
+              </div>
+
+              {/* Quick Date Presets */}
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] text-slate-500 font-bold">快捷按钮：</span>
+                <button
+                  type="button"
+                  onClick={() => setPresetDay(0)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 active:scale-95"
+                >
+                  📅 今天
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPresetDay(1)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 active:scale-95"
+                >
+                  ⏪ 昨天
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPresetDay(2)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold text-xs border border-slate-800 active:scale-95"
+                >
+                  ⏪ 前天
+                </button>
+              </div>
             </div>
+
           </div>
 
           {/* Category Banner */}
