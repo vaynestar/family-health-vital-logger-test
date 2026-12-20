@@ -2,6 +2,33 @@ export function isSpeechSupported() {
   return 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
 }
 
+const bare = (text) => text.replace(/[\s，。！？、,.]/g, '');
+const ENDS_IN_NUMBER = /[\d零〇一幺二两三四五六七八九]$/;
+const STARTS_WITH_NUMBER = /^[\d零〇一幺二两三四五六七八九十]/;
+
+/** Keeps "135" and "85" apart when they were said with a pause between them. */
+export function joinSpeech(before, next) {
+  const a = before.trim();
+  const b = next.trim();
+  return ENDS_IN_NUMBER.test(a) && STARTS_WITH_NUMBER.test(b) ? `${a} ${b}` : a + b;
+}
+
+/**
+ * Some Android phones send each longer guess as a new result ("高压135", then
+ * "高压135低压85"), so a result that repeats the words so far replaces them.
+ * The same number said twice (85, 85) is kept: only a repeat has confidence 0.
+ */
+export function joinResults(results) {
+  let text = '';
+  for (const [{ transcript, confidence }] of Array.from(results)) {
+    const heard = bare(text);
+    const next = bare(transcript);
+    const repeats = heard && next.startsWith(heard) && (next.length > heard.length || confidence === 0);
+    text = repeats ? transcript : joinSpeech(text, transcript);
+  }
+  return text;
+}
+
 export function createSpeechRecognizer({ onResult, onError, onEnd, onStart }) {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -20,30 +47,7 @@ export function createSpeechRecognizer({ onResult, onError, onEnd, onStart }) {
   };
 
   recognition.onresult = (event) => {
-    let finalTranscript = '';
-    let interimTranscript = '';
-
-    for (let i = event.resultIndex; i < event.results.length; ++i) {
-      if (event.results[i].isFinal) {
-        finalTranscript += event.results[i][0].transcript;
-      } else {
-        interimTranscript += event.results[i][0].transcript;
-      }
-    }
-
-    // Accumulate total transcript across all continuous speech chunks
-    let totalText = '';
-    for (let i = 0; i < event.results.length; ++i) {
-      totalText += event.results[i][0].transcript;
-    }
-
-    const currentText = totalText || finalTranscript || interimTranscript;
-    if (onResult) {
-      onResult({
-        transcript: currentText,
-        isFinal: !!finalTranscript
-      });
-    }
+    if (onResult) onResult({ transcript: joinResults(event.results) });
   };
 
   recognition.onerror = (event) => {

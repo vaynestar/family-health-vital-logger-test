@@ -14,7 +14,7 @@ import SettingsModal from './components/SettingsModal.jsx';
 
 import { saveRecord, updateRecord, getAllRecords, deleteRecord, markAsSynced } from './lib/db.js';
 import { parseSpeechTranscript, localExtractVitals } from './lib/gemini.js';
-import { isSpeechSupported, createSpeechRecognizer } from './lib/speechRecognition.js';
+import { isSpeechSupported, createSpeechRecognizer, joinSpeech } from './lib/speechRecognition.js';
 import { stopReading, unlockReading } from './lib/readAloud.js';
 import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
 
@@ -25,6 +25,11 @@ const syncTarget = () => ({
   sheetId: localStorage.getItem('gdrive_sheet_id'),
   token: getStoredAccessToken()
 });
+
+const hasAllNumbers = (text) => {
+  const heard = localExtractVitals(text);
+  return Boolean(heard && heard.systolic && heard.diastolic && heard.heart_rate);
+};
 
 const dropOldRounds = (rounds) => {
   const last = rounds[rounds.length - 1];
@@ -213,7 +218,7 @@ export default function App() {
     }
 
     // Stop and end can both fire; only the first one processes the words.
-    const session = { text: '', error: '', done: false };
+    const session = { text: '', error: '', done: false, stopping: false, restarts: 0 };
     session.finish = () => {
       if (session.done) return;
       session.done = true;
@@ -222,32 +227,47 @@ export default function App() {
       if (session.text.trim()) processTranscript(session.text);
       else setSpeechError(session.error || '没听到声音。请再按一次，大声一点说。');
     };
-    session.recognizer = createSpeechRecognizer({
-      onStart: () => !session.done && setIsListening(true),
-      onResult: ({ transcript: text }) => {
-        if (session.done) return;
-        session.text = text;
-        setTranscript(text);
-      },
-      onError: ({ message }) => {
-        session.error = message;
-      },
-      onEnd: session.finish
-    });
-    sessionRef.current = session;
+    const listen = () => {
+      const before = session.text;
+      session.recognizer = createSpeechRecognizer({
+        onStart: () => !session.done && setIsListening(true),
+        onResult: ({ transcript: text }) => {
+          if (session.done) return;
+          session.text = joinSpeech(before, text);
+          setTranscript(session.text);
+        },
+        onError: ({ message }) => {
+          session.error = message;
+        },
+        onEnd: () => {
+          if (session.done) return;
+          // Phones stop at a short pause. Keep listening while numbers are missing.
+          const heardMore = session.text !== before;
+          if (session.stopping || session.error || !heardMore || session.restarts >= 4 || hasAllNumbers(session.text)) {
+            session.finish();
+            return;
+          }
+          session.restarts += 1;
+          listen();
+        }
+      });
 
-    try {
-      session.recognizer.start();
-    } catch (err) {
-      console.warn('Error starting recognizer:', err);
-      session.error = '麦克风没打开，请再按一次。';
-      session.finish();
-    }
+      try {
+        session.recognizer.start();
+      } catch (err) {
+        console.warn('Error starting recognizer:', err);
+        session.error = '麦克风没打开，请再按一次。';
+        session.finish();
+      }
+    };
+    sessionRef.current = session;
+    listen();
   };
 
   const handleStopListening = () => {
     const session = sessionRef.current;
     if (!session) return;
+    session.stopping = true;
     session.recognizer.stop();
     // The last words arrive just after stop(). Some phones never report the end.
     setTimeout(session.finish, 1500);
