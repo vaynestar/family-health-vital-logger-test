@@ -5,16 +5,110 @@
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
-  }
-  
-  body {
-    user-select: none;
-    -webkit-user-select: none;
+    -webkit-text-size-adjust: 100%;
   }
 
-  /* Focus visible outlines for senior accessibility */
-  button:focus-visible, input:focus-visible {
-    outline: 3px solid #38bdf8;
-    outline-offset: 2px;
+  /* System Chinese faces: no download, so text is right offline too. */
+  body {
+    @apply bg-ground text-ink text-base antialiased;
+    font-family: system-ui, -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+    font-variant-numeric: tabular-nums;
+    caret-color: theme('colors.plate.DEFAULT');
+  }
+
+  ::selection {
+    background: theme('colors.plate.DEFAULT');
+    color: #fff;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 4px solid theme('colors.ink.DEFAULT');
+    outline-offset: 3px;
+  }
+
+  input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply flex min-h-[3.75rem] w-full items-center justify-center gap-3 rounded-2xl px-5 py-3 text-xl font-bold;
+    transition: background-color 150ms ease-out, transform 150ms ease-out;
+  }
+
+  .btn:active {
+    transform: scale(0.98);
+  }
+
+  .btn:disabled {
+    @apply cursor-wait;
+  }
+
+  .btn-main {
+    @apply bg-plate text-white hover:bg-plate-deep;
+  }
+
+  .btn-plain {
+    @apply border-2 border-plate bg-white text-plate hover:bg-plate-tint;
+  }
+
+  .btn-danger {
+    @apply bg-rec text-white hover:bg-rec-deep;
+  }
+
+  .field {
+    @apply min-h-[3.75rem] w-full rounded-xl border-2 border-line bg-white px-4 py-2 text-lg text-ink;
+  }
+
+  .field::placeholder {
+    @apply text-ink-soft opacity-100;
+  }
+
+  /* The blue enamel door plate: solid colour, white line set in from the edge. */
+  .plate {
+    @apply relative flex w-full flex-col items-center justify-center gap-1 rounded-[1.75rem] text-white;
+    box-shadow: 0 10px 22px -10px rgb(10 66 96 / 0.55);
+    transition: background-color 200ms ease-out, transform 150ms ease-out;
+  }
+
+  .plate::before {
+    content: '';
+    position: absolute;
+    inset: 0.5rem;
+    border: 3px solid #fff;
+    border-radius: 1.3rem;
+    pointer-events: none;
+  }
+
+  .plate:active {
+    transform: scale(0.985);
+  }
+
+  .plate-live::before {
+    animation: listening 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite alternate;
+  }
+}
+
+@keyframes listening {
+  from { opacity: 0.35; inset: 0.75rem; }
+  to { opacity: 1; inset: 0.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

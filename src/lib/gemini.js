@@ -1,108 +1,101 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
+const CN_DIGITS = {
+  '零': 0, '〇': 0, '一': 1, '幺': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+  '五': 5, '六': 6, '七': 7, '八': 8, '九': 9
+};
+
+// A ones digit never swallows the start of the next number, so
+// "一百三十五八十五七十二" reads as 135, 85, 72.
+const CN_NUMBER = /([一二两])百(?:零([一二三四五六七八九])|([一二三四五六七八九])十(?:([一二三四五六七八九])(?!十))?|([一二三四五六七八九])(?!十))?|([一二三四五六七八九])?十(?:([一二三四五六七八九])(?!十))?|[零〇一幺二两三四五六七八九]+/g;
+
 /**
- * Converts Chinese spoken number phrases (e.g. "一百三十五", "八十五", "七十二")
- * to standard Arabic digits (135, 85, 72) for robust local fallback extraction.
+ * Converts spoken Chinese numbers ("一百三十五", "一百三", "八十五", "一三五") to digits.
  */
 export function convertChineseNumbers(str) {
   if (!str) return '';
 
-  let text = str
+  return str
     .replace(/一白|一佰|1百/g, '一百')
-    .replace(/八十/g, '80')
-    .replace(/九十/g, '90')
-    .replace(/七十/g, '70')
-    .replace(/六十/g, '60')
-    .replace(/五十/g, '50')
-    .replace(/四十/g, '40')
-    .replace(/三十/g, '30')
-    .replace(/二十/g, '20');
-
-  const cnNumMap = {
-    '零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
-    '五': 5, '六': 6, '七': 7, '八': 8, '九': 9
-  };
-
-  text = text.replace(/一百([一二两三四五六七八九])?十?([一二两三四五六七八九])?/g, (match, p1, p2) => {
-    let tens = 0;
-    let ones = 0;
-    if (p1) tens = cnNumMap[p1] || 0;
-    if (p2) ones = cnNumMap[p2] || 0;
-    if (p1 && !p2 && !match.includes('十')) {
-      return String(100 + tens * 10);
-    }
-    return String(100 + tens * 10 + ones);
-  });
-
-  text = text.replace(/([一二两三四五六七八九])?十([一二两三四五六七八九])?/g, (match, p1, p2) => {
-    const tens = p1 ? cnNumMap[p1] : 1;
-    const ones = p2 ? cnNumMap[p2] : 0;
-    return String(tens * 10 + ones);
-  });
-
-  return text.replace(/[零一二两三四五六七八九]/g, (char) => cnNumMap[char] ?? char);
+    .replace(CN_NUMBER, (match, hundreds, zeroOnes, tens, ones, shortTens, plainTens, plainOnes, offset, full) => {
+      let value;
+      if (hundreds) {
+        value = CN_DIGITS[hundreds] * 100
+          + (CN_DIGITS[tens || shortTens] || 0) * 10
+          + (CN_DIGITS[zeroOnes || ones] || 0);
+      } else if (match.includes('十')) {
+        value = (plainTens ? CN_DIGITS[plainTens] : 1) * 10 + (CN_DIGITS[plainOnes] || 0);
+      } else {
+        value = [...match].map((c) => CN_DIGITS[c]).join('');
+      }
+      const next = full[offset + match.length];
+      return next && /[\d零〇一幺二两三四五六七八九十]/.test(next) ? `${value} ` : String(value);
+    });
 }
 
+// Anything outside these ranges is a mishearing, not a reading.
+export const VITAL_RANGES = {
+  systolic: [50, 260],
+  diastolic: [30, 180],
+  heart_rate: [30, 220]
+};
+
+function validVital(key, value) {
+  const n = Number(value);
+  const [min, max] = VITAL_RANGES[key];
+  return value !== null && value !== '' && Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+/** Numbers that were not heard, or make no sense, become null. They are never guessed. */
+export function cleanVitals(data) {
+  return {
+    systolic: validVital('systolic', data?.systolic ?? null),
+    diastolic: validVital('diastolic', data?.diastolic ?? null),
+    heart_rate: validVital('heart_rate', data?.heart_rate ?? null),
+    notes: typeof data?.notes === 'string' ? data.notes.trim() : ''
+  };
+}
+
+const SYS_WORDS = '第1个|第1项|第1|最上面|上面|高压|收缩压|高的';
+const DIA_WORDS = '第2个|第2项|第2|中间|低压|舒张压|低的';
+const PULSE_WORDS = '第3个|第3项|第3|最下面|下面|最下|脉搏|心率|心跳';
+const ALL_WORDS = `${SYS_WORDS}|${DIA_WORDS}|${PULSE_WORDS}`;
+
 /**
- * Robust Local Fallback Parser
- * SUPPORTS:
- * 1. "高压 135 低压 85 心率 72"
- * 2. "第一个 135 第二个 85 第三个 72"
- * 3. "上面 135 中间 85 下面 72"
- * 4. Positional sequence [1st=SYS, 2nd=DIA, 3rd=PULSE]
+ * Offline parser. Supports "高压/低压/心率", "第一个/第二个/第三个",
+ * "上面/中间/下面", and three bare numbers in monitor order.
  */
 export function localExtractVitals(rawText) {
   if (!rawText) return null;
 
   const text = convertChineseNumbers(rawText);
-  const numbers = text.match(/\d+/g);
+  const after = (words) => {
+    const match = text.match(new RegExp(`(?:${words})(?:(?!${ALL_WORDS})[^\\d])*(\\d{2,3})(?!\\d)`));
+    return match ? Number(match[1]) : null;
+  };
 
-  let sys = null;
-  let dia = null;
-  let pulse = null;
+  let systolic = after(SYS_WORDS);
+  let diastolic = after(DIA_WORDS);
+  let heartRate = after(PULSE_WORDS);
 
-  // Keyword extraction for "第一个/上面", "第二个/中间", "第三个/下面"
-  const sysMatch = text.match(/(?:第一个|第一项|第一|上面|上面的|高压|收缩压|高的)[^\d]*(\d{2,3})/);
-  const diaMatch = text.match(/(?:第二个|第二项|第二|中间|中间的|低压|舒张压|低的)[^\d]*(\d{2,3})/);
-  const pulseMatch = text.match(/(?:第三个|第三项|第三|下面|下面的|最下面|最下|脉搏|心率|心跳)[^\d]*(\d{2,3})/);
-
-  if (sysMatch) sys = parseInt(sysMatch[1], 10);
-  if (diaMatch) dia = parseInt(diaMatch[1], 10);
-  if (pulseMatch) pulse = parseInt(pulseMatch[1], 10);
-
-  // If keyword matching didn't catch all, fallback to strict positional order
-  if (numbers && numbers.length >= 3) {
-    const nums = numbers.map(n => parseInt(n, 10));
-    if (!sys) sys = nums[0];
-    if (!dia) dia = nums[1];
-    if (!pulse) pulse = nums[2];
-  } else if (numbers && numbers.length === 2) {
-    const nums = numbers.map(n => parseInt(n, 10));
-    if (!sys) sys = nums[0];
-    if (!dia) dia = nums[1];
-    if (!pulse) pulse = 75;
-  } else if (numbers && numbers.length > 0) {
-    const nums = numbers.map(n => parseInt(n, 10));
-    if (!sys) sys = nums[0];
-    if (!dia && nums[1]) dia = nums[1];
-    if (!pulse && nums[2]) pulse = nums[2];
+  // Fall back to monitor order only when it is unambiguous: all three numbers
+  // are there, or no keyword was heard at all.
+  const numbers = (text.match(/\d+/g) || []).map(Number).filter((n) => n >= 30 && n <= 260);
+  const heardKeyword = systolic !== null || diastolic !== null || heartRate !== null;
+  if (numbers.length === 3 || !heardKeyword) {
+    systolic = systolic ?? numbers[0] ?? null;
+    diastolic = diastolic ?? numbers[1] ?? null;
+    heartRate = heartRate ?? numbers[2] ?? null;
   }
 
-  // Extract clean remark text
-  let cleanNote = rawText
-    .replace(/(?:第一个|第二个|第三个|第一项|第二项|第三项|第一|第二|第三|上面|中间|下面|最下|高压|低压|收缩压|舒张压|心率|脉搏|心跳|次|分钟|毫米汞柱|mmHg|bpm|\d+)/gi, '')
-    .replace(/[，。！？\s,.]+/g, ' ')
+  const notes = text
+    .replace(new RegExp(`(?:${ALL_WORDS})(?:的)?(?:数字|数)?(?:是|为)?`, 'g'), ' ')
+    .replace(/\d{2,}|毫米汞柱|每分钟|mmHg|bpm/gi, ' ')
+    .replace(/[，。！？、\s,.]+/g, ' ')
     .trim();
 
-  if (cleanNote.length <= 1) {
-    cleanNote = '';
-  }
-
   return {
-    systolic: sys || 120,
-    diastolic: dia || 80,
-    heart_rate: pulse || 72,
-    notes: cleanNote,
+    ...cleanVitals({ systolic, diastolic, heart_rate: heartRate, notes: notes.length > 1 ? notes : '' }),
     isFallback: true
   };
 }
@@ -129,9 +122,7 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
 
     if (res.ok) {
       const data = await res.json();
-      if (data && data.systolic && data.diastolic) {
-        return data;
-      }
+      if (data) return cleanVitals(data);
     }
   } catch (err) {
     console.warn('Vercel API endpoint unavailable, attempting direct fallback:', err);
@@ -154,6 +145,7 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
 - 第3个 / 第三个 / 下面 / 心率 / 脉搏 = heart_rate (心率)
 
 严格要求：第二个/中间必须是低压(diastolic)，第三个/下面必须是心率(heart_rate)！绝对不能颠倒！
+没有说到或听不清的数值必须返回 null，绝对不能猜测或填写默认值。
 只返回结构化 JSON。`;
 
       const response = await ai.models.generateContent({
@@ -165,9 +157,9 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              systolic: { type: Type.INTEGER },
-              diastolic: { type: Type.INTEGER },
-              heart_rate: { type: Type.INTEGER },
+              systolic: { type: Type.INTEGER, nullable: true },
+              diastolic: { type: Type.INTEGER, nullable: true },
+              heart_rate: { type: Type.INTEGER, nullable: true },
               notes: { type: Type.STRING }
             },
             required: ['systolic', 'diastolic', 'heart_rate']
@@ -176,9 +168,7 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
       });
 
       const parsed = JSON.parse(response.text);
-      if (parsed && parsed.systolic && parsed.diastolic) {
-        return parsed;
-      }
+      if (parsed) return cleanVitals(parsed);
     } catch (geminiErr) {
       console.warn('Gemini API parse failed, using local extraction fallback:', geminiErr);
     }

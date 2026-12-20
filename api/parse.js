@@ -43,6 +43,7 @@ export default async function handler(req, res) {
 - 第 3 个数值 / 下面 / 心率 / 脉搏 = heart_rate (心率)
 
 ⚠️ 核心逻辑：第 2 个数值必须给 diastolic，第 3 个数值必须给 heart_rate。绝对不能颠倒低压和心率！
+没有说到或听不清的数值必须返回 null，绝对不能猜测或填写默认值。
 如果用户无额外说明，notes 必须返回空字符串 ""。只返回结构化 JSON。`;
 
     const response = await ai.models.generateContent({
@@ -54,9 +55,9 @@ export default async function handler(req, res) {
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            systolic: { type: Type.INTEGER, description: '高压 / 收缩压 (mmHg)' },
-            diastolic: { type: Type.INTEGER, description: '低压 / 舒张压 (mmHg)' },
-            heart_rate: { type: Type.INTEGER, description: '心率 / 脉搏 (BPM)' },
+            systolic: { type: Type.INTEGER, nullable: true, description: '高压 / 收缩压 (mmHg)' },
+            diastolic: { type: Type.INTEGER, nullable: true, description: '低压 / 舒张压 (mmHg)' },
+            heart_rate: { type: Type.INTEGER, nullable: true, description: '心率 / 脉搏 (BPM)' },
             notes: { type: Type.STRING, description: '额外备注（如无则留空）' }
           },
           required: ['systolic', 'diastolic', 'heart_rate']

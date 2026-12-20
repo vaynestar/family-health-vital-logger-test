@@ -14,10 +14,8 @@ export function getBPCategory(systolic, diastolic) {
     return {
       label: '未测定',
       level: 'unknown',
-      color: 'bg-slate-700 text-slate-300 border-slate-600',
-      badgeColor: 'bg-slate-800 text-slate-300',
-      textColor: 'text-slate-400',
-      dotColor: 'bg-slate-400',
+      plain: '还没量',
+      tone: 'bg-line text-ink',
       advice: '请输入有效的收缩压和舒张压数值。'
     };
   }
@@ -26,10 +24,8 @@ export function getBPCategory(systolic, diastolic) {
     return {
       label: '2级高血压 (严重)',
       level: 'high2',
-      color: 'bg-rose-950/80 text-rose-200 border-rose-600',
-      badgeColor: 'bg-rose-600 text-white',
-      textColor: 'text-rose-400',
-      dotColor: 'bg-rose-500',
+      plain: '很高',
+      tone: 'bg-high text-white',
       advice: '血压较高，请保持情绪平稳，必要时咨询医师或按医嘱服药。'
     };
   }
@@ -38,10 +34,8 @@ export function getBPCategory(systolic, diastolic) {
     return {
       label: '1级高血压 (偏高)',
       level: 'high1',
-      color: 'bg-amber-950/80 text-amber-200 border-amber-600',
-      badgeColor: 'bg-amber-500 text-slate-950',
-      textColor: 'text-amber-400',
-      dotColor: 'bg-amber-500',
+      plain: '偏高',
+      tone: 'bg-warn text-ink',
       advice: '血压略偏高，建议少盐低脂饮食，注意休息。'
     };
   }
@@ -50,10 +44,8 @@ export function getBPCategory(systolic, diastolic) {
     return {
       label: '正常高值',
       level: 'elevated',
-      color: 'bg-yellow-950/80 text-yellow-200 border-yellow-600',
-      badgeColor: 'bg-yellow-500 text-slate-950',
-      textColor: 'text-yellow-400',
-      dotColor: 'bg-yellow-400',
+      plain: '稍高',
+      tone: 'bg-mild text-ink',
       advice: '血压在正常高值范围，请继续保持良好作息。'
     };
   }
@@ -61,10 +53,8 @@ export function getBPCategory(systolic, diastolic) {
   return {
     label: '血压正常',
     level: 'normal',
-    color: 'bg-emerald-950/80 text-emerald-200 border-emerald-600',
-    badgeColor: 'bg-emerald-500 text-slate-950',
-    textColor: 'text-emerald-400',
-    dotColor: 'bg-emerald-400',
+    plain: '正常',
+    tone: 'bg-good text-white',
     advice: '指标非常理想，请继续保持健康的生活方式！'
   };
 }

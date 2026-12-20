@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Key, FileSpreadsheet, LogIn, Sparkles, ShieldCheck, CheckCircle2, Link2, Copy, Check } from 'lucide-react';
+import { Check, Copy, Download } from 'lucide-react';
+import { Screen } from './ui.jsx';
 import { createHealthSpreadsheet, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets.js';
 
-export default function SettingsModal({ isOpen, onClose, onSaveSettings }) {
+export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved }) {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [clientId, setClientId] = useState('');
   const [sheetId, setSheetId] = useState('');
@@ -13,16 +14,12 @@ export default function SettingsModal({ isOpen, onClose, onSaveSettings }) {
   const [copiedScript, setCopiedScript] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setWebhookUrl(localStorage.getItem('gdrive_webhook_url') || '');
-      setClientId(localStorage.getItem('gdrive_client_id') || '');
-      setSheetId(localStorage.getItem('gdrive_sheet_id') || '');
-      setGeminiApiKey(localStorage.getItem('gemini_api_key') || '');
-      setGoogleConnected(!!getStoredAccessToken());
-    }
-  }, [isOpen]);
-
-  if (!isOpen) return null;
+    setWebhookUrl(localStorage.getItem('gdrive_webhook_url') || '');
+    setClientId(localStorage.getItem('gdrive_client_id') || '');
+    setSheetId(localStorage.getItem('gdrive_sheet_id') || '');
+    setGeminiApiKey(localStorage.getItem('gemini_api_key') || '');
+    setGoogleConnected(!!getStoredAccessToken());
+  }, []);
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -31,18 +28,8 @@ export default function SettingsModal({ isOpen, onClose, onSaveSettings }) {
     localStorage.setItem('gdrive_sheet_id', sheetId.trim());
     localStorage.setItem('gemini_api_key', geminiApiKey.trim());
 
-    onSaveSettings({
-      webhookUrl: webhookUrl.trim(),
-      clientId: clientId.trim(),
-      sheetId: sheetId.trim(),
-      geminiApiKey: geminiApiKey.trim()
-    });
-
     setSavedSuccess(true);
-    setTimeout(() => {
-      setSavedSuccess(false);
-      onClose();
-    }, 800);
+    onSaved();
   };
 
   const appsScriptCode = `function doPost(e) {
@@ -89,172 +76,98 @@ export default function SettingsModal({ isOpen, onClose, onSaveSettings }) {
     }
   };
 
+  const edit = (setter) => (e) => {
+    setter(e.target.value);
+    setSavedSuccess(false);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border-2 border-slate-700 rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl animate-in fade-in zoom-in duration-200">
-        
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-          <h3 className="text-2xl font-black text-white flex items-center gap-2">
-            ⚙️ 参数设置与 Google 云端同步
-          </h3>
-          <button
-            onClick={onClose}
-            className="w-10 h-10 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
-          >
-            <X className="w-6 h-6" />
+    <Screen
+      title="家人设置"
+      onBack={onBack}
+      footer={
+        <button type="submit" form="settings-form" className="btn btn-main">
+          {savedSuccess && <Check className="h-7 w-7" strokeWidth={3} aria-hidden="true" />}
+          <span aria-live="polite">{savedSuccess ? '设置存好了' : '保存设置'}</span>
+        </button>
+      }
+    >
+      <p className="rounded-2xl bg-plate-tint px-4 py-3 text-lg">这里由家人来设置，平时记血压用不到。</p>
+
+      <form id="settings-form" onSubmit={handleSave} className="mt-7 space-y-10">
+        <section>
+          <h2 className="text-xl font-bold">方案 A：免登录自动同步（推荐）</h2>
+          <p className="mt-2">
+            在您的 Google Sheet 里添加一段 Apps Script 代码，把生成的 Webhook 链接填在下面。父母不用登录 Gmail，记录会自动写进表格。
+          </p>
+          <button type="button" onClick={handleCopyScript} className="btn btn-plain mt-4 text-lg">
+            {copiedScript ? <Check className="h-6 w-6" aria-hidden="true" /> : <Copy className="h-6 w-6" aria-hidden="true" />}
+            {copiedScript ? '代码已复制' : '复制 Apps Script 代码'}
           </button>
-        </div>
+          <TextSetting
+            id="webhook-url"
+            label="Webhook 链接"
+            value={webhookUrl}
+            onChange={edit(setWebhookUrl)}
+            placeholder="https://script.google.com/…/exec"
+          />
+        </section>
 
-        <form onSubmit={handleSave} className="mt-4 space-y-5">
-          
-          {/* Section 1: NO-LOGIN Google Sheet Webhook Sync */}
-          <div className="bg-slate-950 border-2 border-emerald-500/80 rounded-2xl p-4 space-y-3 shadow-lg">
-            <div className="flex items-center justify-between">
-              <h4 className="text-lg font-black text-emerald-400 flex items-center gap-2">
-                <Link2 className="w-5 h-5" /> 方案 A：免登录自动同步 (推荐父母使用!)
-              </h4>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-950 text-emerald-300 border border-emerald-700">
-                父母端零摩擦
-              </span>
-            </div>
+        <section>
+          <h2 className="text-xl font-bold">方案 B：登录 Google 账号</h2>
+          <TextSetting
+            id="client-id"
+            label="Google OAuth Client ID"
+            value={clientId}
+            onChange={edit(setClientId)}
+            placeholder="….apps.googleusercontent.com"
+          />
+          <p className="mt-4">Google 账号：{googleConnected ? '已授权' : '未授权'}</p>
+          <button type="button" onClick={handleGoogleLogin} className="btn btn-plain mt-2 text-lg">
+            {googleConnected ? '重新授权' : '登录 Google'}
+          </button>
+          <TextSetting
+            id="sheet-id"
+            label="Google Sheet ID"
+            value={sheetId}
+            onChange={edit(setSheetId)}
+            placeholder="表格网址里的 ID"
+          />
+          <button type="button" onClick={handleAutoCreateSheet} disabled={isCreatingSheet} className="btn btn-plain mt-3 text-lg">
+            {isCreatingSheet ? '正在创建' : '自动创建新表格'}
+          </button>
+        </section>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              在您的 Google Sheet 中添加 1 行 Apps Script 代码，复制生成的 Webhook 链接填入下方。<strong>父母使用手机时无需登录任何 Gmail 账号</strong>，记录将自动静默写入您的中英双语 Google 表格中！
-            </p>
+        <section>
+          <h2 className="text-xl font-bold">Gemini API Key</h2>
+          <p className="mt-2">Vercel 已设置 GEMINI_API_KEY 时可以留空。</p>
+          <TextSetting
+            id="gemini-key"
+            type="password"
+            label="API Key"
+            value={geminiApiKey}
+            onChange={edit(setGeminiApiKey)}
+            placeholder="AQ… 或 AIzaSy…"
+          />
+        </section>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-slate-300 font-bold text-xs">
-                  Google Apps Script Webhook URL
-                </label>
-                <button
-                  type="button"
-                  onClick={handleCopyScript}
-                  className="text-xs text-sky-400 hover:underline font-bold flex items-center gap-1"
-                >
-                  {copiedScript ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedScript ? '已复制脚本代码' : '复制代码片段'}</span>
-                </button>
-              </div>
-              <input
-                type="text"
-                value={webhookUrl}
-                onChange={e => setWebhookUrl(e.target.value)}
-                placeholder="https://script.google.com/macros/s/AKfycbx.../exec"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-100 text-sm font-mono focus:border-emerald-400 focus:outline-none"
-              />
-            </div>
-          </div>
+        <section>
+          <h2 className="text-xl font-bold">导出全部记录</h2>
+          <button type="button" onClick={onExportCSV} disabled={!hasRecords} className="btn btn-plain mt-3 text-lg disabled:opacity-50">
+            <Download className="h-6 w-6" aria-hidden="true" />
+            {hasRecords ? '下载 CSV 表格' : '还没有记录可导出'}
+          </button>
+        </section>
+      </form>
+    </Screen>
+  );
+}
 
-          {/* Section 2: OAuth 2.0 Direct Client */}
-          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <h4 className="text-lg font-bold text-sky-400 flex items-center gap-2">
-              <FileSpreadsheet className="w-5 h-5" /> 方案 B：Google OAuth 2.0 账号授权登录
-            </h4>
-
-            <div className="flex items-center justify-between bg-slate-900 p-3 rounded-xl border border-slate-800">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                <span className="text-xs font-semibold text-slate-200">
-                  {googleConnected ? 'Google 账号：已授权' : 'Google 账号：未授权'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1 shadow-md active:scale-95"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{googleConnected ? '重新授权' : '登录 Google'}</span>
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-bold text-xs mb-1">
-                Google OAuth Client ID
-              </label>
-              <input
-                type="text"
-                value={clientId}
-                onChange={e => setClientId(e.target.value)}
-                placeholder="123456789-xxx.apps.googleusercontent.com"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 text-xs font-mono focus:border-sky-400 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-slate-300 font-bold text-xs">
-                  Google Sheet ID
-                </label>
-                <button
-                  type="button"
-                  onClick={handleAutoCreateSheet}
-                  disabled={isCreatingSheet}
-                  className="text-xs text-emerald-400 hover:underline font-bold flex items-center gap-1"
-                >
-                  <Sparkles className="w-3.5 h-3.5" /> 自动创建新表格
-                </button>
-              </div>
-              <input
-                type="text"
-                value={sheetId}
-                onChange={e => setSheetId(e.target.value)}
-                placeholder="Spreadsheet ID 字符串"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 text-xs font-mono focus:border-sky-400 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Section 3: Gemini 2.5 Flash API Key */}
-          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2">
-            <h4 className="text-lg font-bold text-amber-400 flex items-center gap-2">
-              <Key className="w-5 h-5" /> 3. Gemini 2.5 Flash API Key
-            </h4>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              在 Vercel 环境变量配置 <code>GEMINI_API_KEY</code> 后可留空。若本地直连，可填入 <code>AQ...</code> 或 <code>AIzaSy...</code> Key。
-            </p>
-            <input
-              type="password"
-              value={geminiApiKey}
-              onChange={e => setGeminiApiKey(e.target.value)}
-              placeholder="AQ... 或 AIzaSy..."
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-100 text-sm font-mono focus:border-amber-400 focus:outline-none"
-            />
-          </div>
-
-          {/* Save Button */}
-          <div className="pt-2 flex items-center gap-3">
-            <button
-              type="submit"
-              className="flex-1 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg flex items-center justify-center gap-2 shadow-xl active:scale-95 transition-all"
-            >
-              {savedSuccess ? (
-                <>
-                  <CheckCircle2 className="w-6 h-6 text-white" />
-                  <span>已成功保存设置！</span>
-                </>
-              ) : (
-                <>
-                  <Save className="w-6 h-6" />
-                  <span>保存参数配置</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-3.5 rounded-2xl bg-slate-800 text-slate-300 font-bold text-base border border-slate-700"
-            >
-              关闭
-            </button>
-          </div>
-
-        </form>
-
-      </div>
+function TextSetting({ id, label, type = 'text', ...props }) {
+  return (
+    <div className="mt-4">
+      <label htmlFor={id} className="mb-1.5 block font-bold">{label}</label>
+      <input id={id} type={type} autoComplete="off" spellCheck={false} className="field text-base" {...props} />
     </div>
   );
 }

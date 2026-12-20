@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { HeartPulse, List } from 'lucide-react';
 import Header from './components/Header.jsx';
 import HeroReadingCard from './components/HeroReadingCard.jsx';
 import VoiceMicButton from './components/VoiceMicButton.jsx';
 import ParseConfirmModal from './components/ParseConfirmModal.jsx';
 import ManualEntryModal from './components/ManualEntryModal.jsx';
+import SavedScreen from './components/SavedScreen.jsx';
 import EditRecordModal from './components/EditRecordModal.jsx';
 import MachineGuideModal from './components/MachineGuideModal.jsx';
 import CalendarModal from './components/CalendarModal.jsx';
@@ -13,367 +15,362 @@ import SettingsModal from './components/SettingsModal.jsx';
 import { saveRecord, updateRecord, getAllRecords, deleteRecord, markAsSynced } from './lib/db.js';
 import { parseSpeechTranscript, localExtractVitals } from './lib/gemini.js';
 import { isSpeechSupported, createSpeechRecognizer } from './lib/speechRecognition.js';
+import { stopReading, unlockReading } from './lib/readAloud.js';
 import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
+
+const ROUND_GAP_MS = 30 * 60 * 1000; // rounds further apart are separate measurements
+
+const syncTarget = () => ({
+  webhookUrl: localStorage.getItem('gdrive_webhook_url'),
+  sheetId: localStorage.getItem('gdrive_sheet_id'),
+  token: getStoredAccessToken()
+});
+
+const dropOldRounds = (rounds) => {
+  const last = rounds[rounds.length - 1];
+  return last && Date.now() - last.at > ROUND_GAP_MS ? [] : rounds;
+};
 
 export default function App() {
   const [records, setRecords] = useState([]);
+  const [tab, setTab] = useState('record');
+  const [screen, setScreen] = useState(null); // { name, ...data }
+  const [rounds, setRounds] = useState([]); // kept with “再量一次”, not saved yet
+  const [draft, setDraft] = useState(null); // just heard, not checked yet
+
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [speechError, setSpeechError] = useState('');
-  const [parsedResult, setParsedResult] = useState(null);
-  const [editingRecord, setEditingRecord] = useState(null);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [showManualModal, setShowManualModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [showGuideModal, setShowGuideModal] = useState(false);
-  const [showCalendarModal, setShowCalendarModal] = useState(false);
-  const [syncStatus, setSyncStatus] = useState('synced');
+  const [saveError, setSaveError] = useState('');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState('');
 
-  const recognizerRef = useRef(null);
-  const latestTranscriptRef = useRef('');
+  const sessionRef = useRef(null); // current listening session
+  const syncingRef = useRef(false);
 
   useEffect(() => {
-    loadRecords();
+    loadRecords().then(syncPendingRecords);
 
     loadGoogleScripts().then(() => {
       const clientId = localStorage.getItem('gdrive_client_id');
       if (clientId) {
-        initGoogleOAuthClient(
-          clientId,
-          () => setSyncStatus('synced'),
-          (err) => console.warn('OAuth error:', err)
-        );
+        initGoogleOAuthClient(clientId, () => syncPendingRecords(), (err) => console.warn('OAuth error:', err));
       }
-    }).catch(err => console.warn('Google script load issue:', err));
+    }).catch((err) => console.warn('Google script load issue:', err));
 
-    const handleOnline = () => syncPendingRecords();
-    const handleOffline = () => setSyncStatus('offline');
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
+    // The phone's own back button closes the open screen instead of the app.
+    const handlePop = () => {
+      setScreen(null);
+      setDraft(null);
+      setSaveError('');
+    };
+    const handleVisible = () => {
+      if (!document.hidden) setRounds(dropOldRounds);
+    };
+    window.addEventListener('online', syncPendingRecords);
+    document.addEventListener('visibilitychange', handleVisible);
+    window.addEventListener('popstate', handlePop);
     return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', syncPendingRecords);
+      window.removeEventListener('popstate', handlePop);
+      document.removeEventListener('visibilitychange', handleVisible);
     };
   }, []);
 
-  const loadRecords = async () => {
+  const openScreen = (name, data = {}) => {
+    cancelListening();
+    setSaveError('');
+    window.history.pushState({ screen: name }, '');
+    setScreen({ name, ...data });
+  };
+  const closeScreen = () => window.history.back();
+
+  // ---- Records and sync -------------------------------------------------
+
+  async function loadRecords() {
     try {
-      const data = await getAllRecords();
-      setRecords(data);
-      const unsynced = data.filter(r => !r.synced);
-      if (unsynced.length > 0) {
-        setSyncStatus('offline');
-      } else {
-        setSyncStatus('synced');
-      }
+      setRecords(await getAllRecords());
     } catch (err) {
       console.error('Error loading IndexedDB records:', err);
     }
-  };
+  }
 
-  const syncPendingRecords = async () => {
-    const webhookUrl = localStorage.getItem('gdrive_webhook_url');
-    const sheetId = localStorage.getItem('gdrive_sheet_id');
-    const token = getStoredAccessToken();
+  async function syncPendingRecords() {
+    const { webhookUrl, sheetId, token } = syncTarget();
+    if (syncingRef.current || (!webhookUrl && !sheetId)) return;
 
-    if (!webhookUrl && (!sheetId || !token)) {
-      setSyncStatus('offline');
-      return;
-    }
-
-    setSyncStatus('syncing');
+    syncingRef.current = true;
+    setIsSyncing(true);
+    setSyncError('');
     try {
-      const all = await getAllRecords();
-      const pending = all.filter(r => !r.synced);
-
-      for (const rec of pending) {
-        if (webhookUrl) {
-          await sendRecordViaWebhook(rec, webhookUrl);
-          await markAsSynced(rec.id);
-        } else if (sheetId && token) {
-          await appendRecordToSheet(sheetId, rec, token);
-          await markAsSynced(rec.id);
-        }
+      let next;
+      while ((next = (await getAllRecords()).find((r) => !r.synced))) {
+        if (webhookUrl) await sendRecordViaWebhook(next, webhookUrl);
+        else if (token) await appendRecordToSheet(sheetId, next, token);
+        else throw new Error('Google sign-in expired');
+        await markAsSynced(next.id);
       }
-
-      await loadRecords();
-      setSyncStatus('synced');
     } catch (err) {
       console.warn('Sync pending records error:', err);
-      setSyncStatus('offline');
-    }
-  };
-
-  const handleStartListening = () => {
-    setSpeechError('');
-    setTranscript('');
-    latestTranscriptRef.current = '';
-
-    if (!isSpeechSupported()) {
-      setSpeechError('当前浏览器不支持语音识别，已打开“手动输入”');
-      setShowManualModal(true);
-      return;
-    }
-
-    const recognizer = createSpeechRecognizer({
-      onStart: () => setIsListening(true),
-      onResult: ({ transcript: tText }) => {
-        setTranscript(tText);
-        latestTranscriptRef.current = tText;
-      },
-      onError: ({ message }) => {
-        setIsListening(false);
-        setSpeechError(message);
-      },
-      onEnd: () => {
-        setIsListening(false);
-        const textToProcess = latestTranscriptRef.current || transcript;
-        if (textToProcess.trim()) {
-          handleProcessTranscript(textToProcess);
-        }
-      }
-    });
-
-    if (recognizer) {
-      recognizerRef.current = recognizer;
-      try {
-        recognizer.start();
-      } catch (err) {
-        console.warn('Error starting recognizer:', err);
-        setIsListening(false);
-      }
-    }
-  };
-
-  const handleStopListening = () => {
-    if (recognizerRef.current) {
-      try {
-        recognizerRef.current.stop();
-      } catch (e) {
-        // ignore
-      }
-    }
-    setIsListening(false);
-
-    const textToProcess = latestTranscriptRef.current || transcript;
-    if (textToProcess.trim()) {
-      handleProcessTranscript(textToProcess);
-    }
-  };
-
-  const handleProcessTranscript = async (textToParse) => {
-    setIsProcessing(true);
-    setSpeechError('');
-
-    try {
-      const customApiKey = localStorage.getItem('gemini_api_key') || '';
-      const result = await parseSpeechTranscript(textToParse, customApiKey);
-      setParsedResult(result);
-    } catch (err) {
-      console.warn('AI Parsing fallback triggered:', err);
-      const fallback = localExtractVitals(textToParse);
-      setParsedResult(fallback);
+      setSyncError(webhookUrl || token ? '没传成功，等有网络再试。' : '没传成功，请家人在“家人设置”里重新登录。');
     } finally {
-      setIsProcessing(false);
+      syncingRef.current = false;
+      setIsSyncing(false);
+      await loadRecords();
     }
-  };
+  }
 
-  const handleConfirmRecordSave = async (recordData) => {
+  const handleSaveRecord = async (data) => {
     try {
-      const saved = await saveRecord(recordData);
-      setParsedResult(null);
+      const saved = await saveRecord(data);
+      setRounds([]);
+      setDraft(null);
       setTranscript('');
-      latestTranscriptRef.current = '';
-
-      const webhookUrl = localStorage.getItem('gdrive_webhook_url');
-      const sheetId = localStorage.getItem('gdrive_sheet_id');
-      const token = getStoredAccessToken();
-
-      if (webhookUrl || (sheetId && token)) {
-        setSyncStatus('syncing');
-        try {
-          if (webhookUrl) {
-            await sendRecordViaWebhook(saved, webhookUrl);
-            await markAsSynced(saved.id);
-          } else {
-            await appendRecordToSheet(sheetId, saved, token);
-            await markAsSynced(saved.id);
-          }
-          setSyncStatus('synced');
-        } catch (syncErr) {
-          console.warn('Immediate sync error, stored offline:', syncErr);
-          setSyncStatus('offline');
-        }
-      }
-
+      setSaveError('');
+      setScreen({ name: 'saved', record: saved });
       await loadRecords();
+      syncPendingRecords();
     } catch (err) {
-      alert(`保存失败: ${err.message}`);
+      console.error('Save failed:', err);
+      setSaveError('没存上，请再按一次。还是不行，请找家人帮忙。');
     }
   };
 
-  const handleOpenEditRecord = (rec) => {
-    setEditingRecord(rec);
-    setShowEditModal(true);
-  };
-
-  const handleSaveEditedRecord = async (updatedRec) => {
+  const handleSaveEditedRecord = async (record) => {
     try {
-      await updateRecord(updatedRec);
-      setShowEditModal(false);
-      setEditingRecord(null);
-
-      const webhookUrl = localStorage.getItem('gdrive_webhook_url');
-      const sheetId = localStorage.getItem('gdrive_sheet_id');
-      const token = getStoredAccessToken();
-
-      if (webhookUrl || (sheetId && token)) {
-        setSyncStatus('syncing');
-        try {
-          if (webhookUrl) {
-            await sendRecordViaWebhook(updatedRec, webhookUrl);
-            await markAsSynced(updatedRec.id);
-          } else {
-            await appendRecordToSheet(sheetId, updatedRec, token);
-            await markAsSynced(updatedRec.id);
-          }
-          setSyncStatus('synced');
-        } catch (syncErr) {
-          console.warn('Sync edited record error:', syncErr);
-          setSyncStatus('offline');
-        }
-      }
-
+      const saved = await updateRecord(record);
+      setSaveError('');
+      setScreen({ name: 'saved', record: saved });
       await loadRecords();
+      syncPendingRecords();
     } catch (err) {
-      alert(`更新保存失败: ${err.message}`);
+      console.error('Update failed:', err);
+      setSaveError('没存上，请再按一次。还是不行，请找家人帮忙。');
     }
   };
 
   const handleDeleteRecord = async (id) => {
-    if (window.confirm('确定要删除这条健康记录吗？')) {
+    try {
       await deleteRecord(id);
       await loadRecords();
+      closeScreen();
+    } catch (err) {
+      console.error('Delete failed:', err);
+      setSaveError('没删掉，请再按一次。');
     }
   };
 
   const handleExportCSV = () => {
-    if (!records || records.length === 0) return;
-
-    let csvContent = 'data:text/csv;charset=utf-8,\uFEFF';
-    csvContent += '测量时间,高压(收缩压),低压(舒张压),心率(脉搏),备注\n';
-
-    records.forEach(r => {
-      const dateStr = new Date(r.timestamp).toLocaleString('zh-CN');
-      csvContent += `"${dateStr}",${r.systolic},${r.diastolic},${r.heart_rate},"${r.notes || ''}"\n`;
+    let csv = '\uFEFF测量时间,高压(收缩压),低压(舒张压),心率(脉搏),备注\n';
+    records.forEach((r) => {
+      const when = new Date(r.timestamp).toLocaleString('zh-CN');
+      csv += `"${when}",${r.systolic},${r.diastolic},${r.heart_rate},"${(r.notes || '').replace(/"/g, '""')}"\n`;
     });
 
-    const encodedUri = encodeURI(csvContent);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `长辈血压心率日志_${new Date().toISOString().slice(0,10)}.csv`);
-    document.body.appendChild(link);
+    link.href = url;
+    link.download = `长辈血压心率日志_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
-    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const latestRecord = records.length > 0 ? records[0] : null;
+  // ---- Speech -----------------------------------------------------------
+
+  const handleStartListening = () => {
+    stopReading(); // or the microphone hears the phone's own voice
+    unlockReading();
+    setSpeechError('');
+    setTranscript('');
+
+    if (!isSpeechSupported()) {
+      openScreen('manual', { notice: '这个手机浏览器听不了说话，请在这里按数字填。' });
+      return;
+    }
+
+    // Stop and end can both fire; only the first one processes the words.
+    const session = { text: '', error: '', done: false };
+    session.finish = () => {
+      if (session.done) return;
+      session.done = true;
+      setIsListening(false);
+      if (session.text.trim()) processTranscript(session.text);
+      else setSpeechError(session.error || '没听到声音。请再按一次，大声一点说。');
+    };
+    session.recognizer = createSpeechRecognizer({
+      onStart: () => !session.done && setIsListening(true),
+      onResult: ({ transcript: text }) => {
+        if (session.done) return;
+        session.text = text;
+        setTranscript(text);
+      },
+      onError: ({ message }) => {
+        session.error = message;
+      },
+      onEnd: session.finish
+    });
+    sessionRef.current = session;
+
+    try {
+      session.recognizer.start();
+    } catch (err) {
+      console.warn('Error starting recognizer:', err);
+      session.error = '麦克风没打开，请再按一次。';
+      session.finish();
+    }
+  };
+
+  const handleStopListening = () => {
+    const session = sessionRef.current;
+    if (!session) return;
+    session.recognizer.stop();
+    // The last words arrive just after stop(). Some phones never report the end.
+    setTimeout(session.finish, 1500);
+  };
+
+  function cancelListening() {
+    const session = sessionRef.current;
+    if (!session || session.done) return;
+    session.done = true;
+    session.recognizer.abort();
+    setIsListening(false);
+  }
+
+  const processTranscript = async (text) => {
+    setIsProcessing(true);
+    let result;
+    try {
+      result = await parseSpeechTranscript(text, localStorage.getItem('gemini_api_key') || '');
+    } catch (err) {
+      console.warn('AI parsing failed, using offline parser:', err);
+      result = localExtractVitals(text);
+    }
+    setIsProcessing(false);
+
+    if (result.systolic === null && result.diastolic === null && result.heart_rate === null) {
+      setSpeechError(`听到的是“${text}”，里面没有血压数字。请再按一次，念三个数。`);
+      return;
+    }
+    setRounds(dropOldRounds);
+    setDraft(result);
+    openScreen('confirm');
+  };
+
+  // ---- Confirm screen ---------------------------------------------------
+
+  const handleSayAgain = () => {
+    closeScreen();
+    handleStartListening();
+  };
+
+  const handleMeasureAgain = (values) => {
+    const round = { ...values, at: Date.now() };
+    setRounds((prev) => [...(draft ? prev : prev.slice(0, -1)), round]);
+    closeScreen();
+  };
+
+  const confirmRounds = draft ? [...rounds, draft] : rounds;
+
+  const leaveTo = (next) => {
+    cancelListening();
+    setSpeechError('');
+    setTab(next);
+    window.scrollTo(0, 0);
+  };
+
+  const pendingCount = syncTarget().webhookUrl || syncTarget().sheetId ? records.filter((r) => !r.synced).length : 0;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-rose-500 selection:text-white">
-      
-      <Header
-        syncStatus={syncStatus}
-        onOpenSettings={() => setShowSettingsModal(true)}
-        onManualSync={syncPendingRecords}
-      />
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col">
+      <Header onOpenGuide={() => openScreen('guide')} />
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6">
-        
-        <div className="mb-2 text-right">
-          <button
-            onClick={() => setShowGuideModal(true)}
-            className="text-xs sm:text-sm text-sky-400 hover:text-sky-300 font-bold underline flex items-center gap-1 ml-auto"
-          >
-            📖 查看血压计(SYS/DIA/PULSE)屏幕数字说明
-          </button>
-        </div>
-
-        <HeroReadingCard latestRecord={latestRecord} onEditRecord={handleOpenEditRecord} />
-
-        <VoiceMicButton
-          isListening={isListening}
-          isProcessing={isProcessing}
-          transcript={transcript}
-          errorMsg={speechError}
-          onStartListening={handleStartListening}
-          onStopListening={handleStopListening}
-          onOpenManualEntry={() => setShowManualModal(true)}
-        />
-
-        <HistoryList
-          records={records}
-          onEditRecord={handleOpenEditRecord}
-          onDeleteRecord={handleDeleteRecord}
-          onSyncRecord={syncPendingRecords}
-          onExportCSV={handleExportCSV}
-          onOpenCalendar={() => setShowCalendarModal(true)}
-        />
-
+      <main className="flex-1 px-4 pb-28 pt-1">
+        {tab === 'record' ? (
+          <>
+            <VoiceMicButton
+              isListening={isListening}
+              isProcessing={isProcessing}
+              transcript={transcript}
+              errorMsg={speechError}
+              roundNumber={rounds.length + 1}
+              onStartListening={handleStartListening}
+              onStopListening={handleStopListening}
+              onOpenManualEntry={() => openScreen('manual')}
+              onFinishRounds={() => openScreen('confirm')}
+            />
+            {!isListening && !isProcessing && <HeroReadingCard latestRecord={records[0]} />}
+          </>
+        ) : (
+          <HistoryList
+            records={records}
+            pendingCount={pendingCount}
+            isSyncing={isSyncing}
+            syncError={syncError}
+            onSync={syncPendingRecords}
+            onEditRecord={(record) => openScreen('edit', { record })}
+            onOpenCalendar={() => openScreen('calendar')}
+            onOpenSettings={() => openScreen('settings')}
+          />
+        )}
       </main>
 
-      <footer className="text-center py-6 text-slate-500 text-sm border-t border-slate-900 bg-slate-950">
-        <p>❤️ 专为长辈设计的关爱健康记录仪 (Voice PWA)</p>
-        <p className="text-xs text-slate-600 mt-1">支持无登录自动同步 Google Sheet & 离线保护</p>
-      </footer>
+      <nav aria-label="主菜单" className="fixed inset-x-0 bottom-0 z-10 border-t-2 border-line bg-white pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto grid max-w-xl grid-cols-2 gap-2 p-2">
+          <TabButton icon={HeartPulse} label="记血压" active={tab === 'record'} onClick={() => leaveTo('record')} />
+          <TabButton icon={List} label="看记录" active={tab === 'history'} onClick={() => leaveTo('history')} />
+        </div>
+      </nav>
 
-      <ParseConfirmModal
-        parsedResult={parsedResult}
-        onConfirm={handleConfirmRecordSave}
-        onCancel={() => setParsedResult(null)}
-        onReRecord={() => {
-          setParsedResult(null);
-          setTimeout(() => {
-            handleStartListening();
-          }, 300);
-        }}
-      />
-
-      <ManualEntryModal
-        isOpen={showManualModal}
-        onClose={() => setShowManualModal(false)}
-        onSave={handleConfirmRecordSave}
-      />
-
-      <EditRecordModal
-        isOpen={showEditModal}
-        record={editingRecord}
-        onClose={() => {
-          setShowEditModal(false);
-          setEditingRecord(null);
-        }}
-        onSave={handleSaveEditedRecord}
-      />
-
-      <MachineGuideModal
-        isOpen={showGuideModal}
-        onClose={() => setShowGuideModal(false)}
-      />
-
-      <CalendarModal
-        isOpen={showCalendarModal}
-        onClose={() => setShowCalendarModal(false)}
-        records={records}
-      />
-
-      <SettingsModal
-        isOpen={showSettingsModal}
-        onClose={() => setShowSettingsModal(false)}
-        onSaveSettings={loadRecords}
-      />
-
+      {screen?.name === 'confirm' && confirmRounds.length > 0 && (
+        <ParseConfirmModal
+          rounds={confirmRounds}
+          saveError={saveError}
+          onSave={handleSaveRecord}
+          onBack={closeScreen}
+          onSayAgain={handleSayAgain}
+          onMeasureAgain={handleMeasureAgain}
+        />
+      )}
+      {screen?.name === 'manual' && (
+        <ManualEntryModal notice={screen.notice} saveError={saveError} onBack={closeScreen} onSave={handleSaveRecord} />
+      )}
+      {screen?.name === 'saved' && <SavedScreen record={screen.record} onDone={closeScreen} />}
+      {screen?.name === 'edit' && (
+        <EditRecordModal
+          record={screen.record}
+          saveError={saveError}
+          onBack={closeScreen}
+          onSave={handleSaveEditedRecord}
+          onDelete={handleDeleteRecord}
+        />
+      )}
+      {screen?.name === 'guide' && <MachineGuideModal onBack={closeScreen} />}
+      {screen?.name === 'calendar' && <CalendarModal records={records} onBack={closeScreen} />}
+      {screen?.name === 'settings' && (
+        <SettingsModal
+          hasRecords={records.length > 0}
+          onExportCSV={handleExportCSV}
+          onBack={closeScreen}
+          onSaved={syncPendingRecords}
+        />
+      )}
     </div>
+  );
+}
+
+function TabButton({ icon: Icon, label, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={`flex min-h-[3.75rem] items-center justify-center gap-2 rounded-xl text-xl font-bold ${
+        active ? 'bg-plate-tint text-plate' : 'text-ink-soft'
+      }`}
+    >
+      <Icon className="h-7 w-7" strokeWidth={2.25} aria-hidden="true" />
+      {label}
+    </button>
   );
 }

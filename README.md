@@ -9,12 +9,13 @@
 ## 🌟 核心特性 (Key Features)
 
 1. **老年人关怀界面 (Senior-Friendly UI)**
-   - 极简、超大触控按键、高对比度黑夜模式。
+   - 打开就是一个蓝色大按钮：按一下，念三个数，核对，存好。
+   - 文字不小于 18px，浅色高对比度界面；同步、导出等设置收在“看记录”页底部的“家人设置”。
    - 140mmHg/90mmHg 临床血压标准自动评级，绿/黄/橙/红四色直观警示。
 2. **AI 语音识别与结构化提取 (Voice AI Parsing)**
    - 集成浏览器 Web Speech API (`lang = 'zh-CN'`) 实时听取普通话。
    - 通过 **Google Gemini 2.5 Flash** 结构化提取 `systolic` (收缩压), `diastolic` (舒张压), `heart_rate` (心率), `notes` (服药/备注)。
-   - 提供确认与微调弹窗，方便长辈微调数值。
+   - 提供确认与微调页面；没听清的数值会留空并提示补填，不会自动填默认值。
 3. **离线优先与 Google Drive 自动同步 (Offline-First & Google Sheets Sync)**
    - 无网络时自动保存在浏览器 IndexedDB。
    - 恢复网络或授权 Google 账号后，自动写入目标 Google Sheet。
