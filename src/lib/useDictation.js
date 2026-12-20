@@ -2,45 +2,55 @@ import { useEffect, useRef, useState } from 'react';
 import { isSpeechSupported, createSpeechRecognizer } from './speechRecognition.js';
 import { stopReading, unlockReading } from './readAloud.js';
 
-/** Voice typing for one text field. `onDone` gets the final words once listening ends. */
-export function useDictation(onText, onDone) {
+const REPLY_PAUSE_MS = 1800; // an answer is over after this much silence
+const REPLY_WAIT_MS = 10000; // and the microphone closes if no answer comes
+
+let active = null; // a phone has one microphone, so a new session ends the one before
+
+/**
+ * Voice typing for one text field. `onDone` gets the final words once listening ends.
+ * With `reply`, it listens for one short answer and ends by itself.
+ */
+export function useDictation(onText, onDone, { reply = false } = {}) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
   const sessionRef = useRef(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
-  useEffect(() => () => {
-    const session = sessionRef.current;
-    if (!session || session.done) return;
-    session.done = true;
-    session.recognizer.abort();
-  }, []);
+  const cancel = () => sessionRef.current?.cancel();
+  useEffect(() => cancel, []);
 
-  const toggle = () => {
-    if (listening) {
-      const session = sessionRef.current;
-      session.recognizer.stop();
-      // The last words arrive just after stop(). Some phones never report the end.
-      setTimeout(session.finish, 1500);
-      return;
-    }
+  /** `quiet` hides problems when the phone started listening by itself. */
+  const start = (quiet = false) => {
+    active?.cancel();
     setError('');
     stopReading();
-    unlockReading();
+    if (!quiet) unlockReading();
     if (!isSpeechSupported()) {
-      setError('这个手机浏览器听不了说话，请打字');
+      if (!quiet) setError('这个手机浏览器听不了说话，请打字');
       return;
     }
 
     const session = { text: '', error: '', done: false };
-    session.finish = () => {
-      if (session.done) return;
+    const close = () => {
       session.done = true;
+      clearTimeout(session.timer);
+      if (active === session) active = null;
       session.recognizer.abort();
       setListening(false);
+    };
+    session.cancel = () => !session.done && close();
+    session.finish = () => {
+      if (session.done) return;
+      close();
       if (session.text.trim()) onDoneRef.current?.(session.text.trim());
-      else setError(session.error || '没听到声音。请再按一次，大声一点说。');
+      else if (!quiet) setError(session.error || '没听到声音。请再按一次，大声一点说。');
+    };
+    const finishIn = (ms) => {
+      if (!reply) return;
+      clearTimeout(session.timer);
+      session.timer = setTimeout(session.finish, ms);
     };
     session.recognizer = createSpeechRecognizer({
       onStart: () => !session.done && setListening(true),
@@ -48,6 +58,7 @@ export function useDictation(onText, onDone) {
         if (session.done) return;
         session.text = transcript;
         onText(transcript);
+        finishIn(REPLY_PAUSE_MS);
       },
       onError: ({ message }) => {
         session.error = message;
@@ -55,6 +66,8 @@ export function useDictation(onText, onDone) {
       onEnd: session.finish
     });
     sessionRef.current = session;
+    active = session;
+    finishIn(REPLY_WAIT_MS);
 
     try {
       session.recognizer.start();
@@ -64,5 +77,16 @@ export function useDictation(onText, onDone) {
     }
   };
 
-  return { listening, error, toggle };
+  const toggle = () => {
+    if (listening) {
+      const session = sessionRef.current;
+      session.recognizer.stop();
+      // The last words arrive just after stop(). Some phones never report the end.
+      setTimeout(session.finish, 1500);
+      return;
+    }
+    start();
+  };
+
+  return { listening, error, toggle, start, cancel };
 }

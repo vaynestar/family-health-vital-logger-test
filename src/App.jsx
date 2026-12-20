@@ -12,11 +12,11 @@ import CalendarModal from './components/CalendarModal.jsx';
 import HistoryList from './components/HistoryList.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 
-import { saveRecord, updateRecord, getAllRecords, deleteRecord, markAsSynced } from './lib/db.js';
+import { saveRecord, updateRecord, getAllRecords, getDeletedRecords, deleteRecord, markAsDeleted, markAsSynced } from './lib/db.js';
 import { parseSpeechTranscript, localExtractVitals } from './lib/gemini.js';
 import { isSpeechSupported, createSpeechRecognizer, joinSpeech } from './lib/speechRecognition.js';
 import { stopReading, unlockReading } from './lib/readAloud.js';
-import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
+import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, moveRecordToDeletedSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
 
 const ROUND_GAP_MS = 30 * 60 * 1000; // rounds further apart are separate measurements
 
@@ -38,6 +38,7 @@ const dropOldRounds = (rounds) => {
 
 export default function App() {
   const [records, setRecords] = useState([]);
+  const [unsentDeletes, setUnsentDeletes] = useState(0);
   const [tab, setTab] = useState('record');
   const [screen, setScreen] = useState(null); // { name, ...data }
   const [rounds, setRounds] = useState([]); // kept with “再量一次”, not saved yet
@@ -101,6 +102,7 @@ export default function App() {
   async function loadRecords() {
     try {
       setRecords(await getAllRecords());
+      setUnsentDeletes((await getDeletedRecords()).length);
     } catch (err) {
       console.error('Error loading IndexedDB records:', err);
     }
@@ -124,11 +126,14 @@ export default function App() {
     setSyncError('');
     try {
       let next;
-      while ((next = (await getAllRecords()).find((r) => !r.synced))) {
+      while ((next = (await getAllRecords()).find((r) => !r.synced) || (await getDeletedRecords())[0])) {
         if (webhookUrl) await sendRecordViaWebhook(next, webhookUrl);
-        else if (token) await appendRecordToSheet(sheetId, next, token);
-        else throw new Error('Google sign-in expired');
-        await markAsSynced(next.id);
+        else if (!token) throw new Error('Google sign-in expired');
+        else if (next.deletedAt) await moveRecordToDeletedSheet(sheetId, next, token);
+        else await appendRecordToSheet(sheetId, next, token);
+
+        if (next.deletedAt) await deleteRecord(next.id);
+        else await markAsSynced(next.id);
       }
     } catch (err) {
       console.warn('Sync pending records error:', err);
@@ -180,9 +185,12 @@ export default function App() {
 
   const handleDeleteRecord = async (id) => {
     try {
-      await deleteRecord(id);
+      const { webhookUrl, sheetId } = syncTarget();
+      if (webhookUrl || sheetId) await markAsDeleted(id);
+      else await deleteRecord(id);
       await loadRecords();
       closeScreen();
+      syncPendingRecords();
     } catch (err) {
       console.error('Delete failed:', err);
       setSaveError('没删掉，请再按一次。');
@@ -303,12 +311,6 @@ export default function App() {
 
   // ---- Confirm screen ---------------------------------------------------
 
-  const handleSayAgain = () => {
-    if (closingRef.current) return;
-    closeScreen();
-    handleStartListening();
-  };
-
   const handleMeasureAgain = (values) => {
     if (closingRef.current) return;
     const round = { ...values, at: Date.now() };
@@ -325,7 +327,7 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
-  const pendingCount = syncTarget().webhookUrl || syncTarget().sheetId ? records.filter((r) => !r.synced).length : 0;
+  const pendingCount = syncTarget().webhookUrl || syncTarget().sheetId ? records.filter((r) => !r.synced).length + unsentDeletes : 0;
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col">
@@ -374,7 +376,6 @@ export default function App() {
           saveError={saveError}
           onSave={handleSaveRecord}
           onBack={closeScreen}
-          onSayAgain={handleSayAgain}
           onMeasureAgain={handleMeasureAgain}
         />
       )}

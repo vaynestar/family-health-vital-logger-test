@@ -19,6 +19,7 @@
 3. **离线优先与 Google Drive 自动同步 (Offline-First & Google Sheets Sync)**
    - 无网络时自动保存在浏览器 IndexedDB。
    - 恢复网络或授权 Google 账号后，自动写入目标 Google Sheet。
+   - 改记录会更新原来那一行；删记录会把那一行移到第二张表“已删除 | Deleted”。
 4. **PWA 支持 (Installable PWA)**
    - 可在 iOS / Android / 桌面端一键“添加到主屏幕”，当作原生 App 使用。
 

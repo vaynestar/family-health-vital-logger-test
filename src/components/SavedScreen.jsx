@@ -12,7 +12,7 @@ export default function SavedScreen({ record, onDone }) {
   const done = () => Date.now() - shownAt.current > 700 && onDone();
 
   useEffect(() => {
-    readAloud('存好了。');
+    readAloud(`存好了。这次血压${category.plain}。`);
     return stopReading;
   }, []);
 

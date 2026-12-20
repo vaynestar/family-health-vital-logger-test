@@ -22,27 +22,42 @@ const SHEET_LEVELS = {
   high2: '2级高血压 Stage 2 High'
 };
 
+const MAIN_SHEET = '血压心率记录 | Vitals';
+const DELETED_SHEET = '已删除 | Deleted';
+const HEADERS = ['测量时间 Date & Time', '收缩压/高压 Systolic (mmHg)', '舒张压/低压 Diastolic (mmHg)', '心率/脉搏 Heart Rate (BPM)', '血压状态 BP Status', '备注说明 Notes', '记录编号 ID'];
+const DELETED_HEADERS = [...HEADERS, '删除时间 Deleted at'];
+
+const sheetTime = (time) => new Date(time).toLocaleString('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+});
+
 function sheetFields(record) {
   return {
-    timestamp: new Date(record.timestamp).toLocaleString('zh-CN', {
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
-    }),
+    timestamp: sheetTime(record.timestamp),
     systolic: record.systolic,
     diastolic: record.diastolic,
     heart_rate: record.heart_rate,
     category: SHEET_LEVELS[getBPCategory(record.systolic, record.diastolic).level],
     notes: record.notes || '',
-    id: record.id
+    id: record.id,
+    // A script from before this feature ignores deleted_at, so the status says it too.
+    ...(record.deletedAt && { category: '已删除 Deleted', deleted_at: sheetTime(record.deletedAt) })
   };
 }
 
-/** The owner pastes this into Google Sheets. Column G holds the record id, so an edit replaces its own row. */
+/**
+ * The owner pastes this into Google Sheets. Column G holds the record id, so an edit replaces its
+ * own row and a delete moves it to the second sheet. Rows from before the id existed are matched
+ * by time and readings when they are deleted.
+ */
 export const APPS_SCRIPT = `function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var book = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = book.getSheets()[0];
   if (sheet.getLastRow() == 0) {
-    sheet.appendRow(["测量时间 Date & Time", "收缩压/高压 Systolic (mmHg)", "舒张压/低压 Diastolic (mmHg)", "心率/脉搏 Heart Rate (BPM)", "血压状态 BP Status", "备注说明 Notes", "记录编号 ID"]);
+    sheet.appendRow(${JSON.stringify(HEADERS)});
   }
   var data = JSON.parse(e.postData.contents);
+  if (data.deleted_at) return moveToDeleted(book, sheet, data);
   var row = [data.timestamp, data.systolic, data.diastolic, data.heart_rate, data.category, data.notes, data.id];
   var ids = sheet.getRange(1, 7, sheet.getLastRow(), 1).getValues();
   for (var i = 0; i < ids.length; i++) {
@@ -52,6 +67,29 @@ export const APPS_SCRIPT = `function doPost(e) {
     }
   }
   sheet.appendRow(row);
+  return ContentService.createTextOutput("SUCCESS");
+}
+
+function moveToDeleted(book, sheet, data) {
+  var bin = book.getSheetByName("${DELETED_SHEET}");
+  if (!bin) {
+    bin = book.insertSheet("${DELETED_SHEET}", book.getSheets().length);
+    bin.appendRow(${JSON.stringify(DELETED_HEADERS)});
+  }
+  var rows = sheet.getRange(1, 1, sheet.getLastRow(), 7).getValues();
+  var found = -1;
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i][6] === data.id) { found = i; break; }
+    var time = rows[i][0] instanceof Date ? Utilities.formatDate(rows[i][0], book.getSpreadsheetTimeZone(), "yyyy/MM/dd HH:mm") : rows[i][0];
+    if (!rows[i][6] && time === data.timestamp && rows[i][1] == data.systolic && rows[i][2] == data.diastolic && rows[i][3] == data.heart_rate) found = i;
+  }
+  var ids = bin.getRange(1, 7, bin.getLastRow(), 1).getValues();
+  var known = ids.some(function (r) { return r[0] === data.id; });
+  if (!known) {
+    var row = found < 0 ? [data.timestamp, data.systolic, data.diastolic, data.heart_rate, data.category, data.notes] : rows[found].slice(0, 6);
+    bin.appendRow(row.concat([data.id, data.deleted_at]));
+  }
+  if (found >= 0) sheet.deleteRow(found + 1);
   return ContentService.createTextOutput("SUCCESS");
 }`;
 
@@ -168,19 +206,11 @@ export async function createHealthSpreadsheet(accessToken) {
     body: JSON.stringify({
       properties: { title: '长辈健康血压心率日志 | Family Health Vital Logger' },
       sheets: [{
-        properties: { title: '血压心率记录 | Vitals' },
+        properties: { title: MAIN_SHEET },
         data: [{
           startRow: 0, startColumn: 0,
           rowData: [{
-            values: [
-              { userEnteredValue: { stringValue: '测量时间 Date & Time' } },
-              { userEnteredValue: { stringValue: '收缩压/高压 Systolic (mmHg)' } },
-              { userEnteredValue: { stringValue: '舒张压/低压 Diastolic (mmHg)' } },
-              { userEnteredValue: { stringValue: '心率/脉搏 Heart Rate (BPM)' } },
-              { userEnteredValue: { stringValue: '血压状态 BP Status' } },
-              { userEnteredValue: { stringValue: '备注说明 Notes' } },
-              { userEnteredValue: { stringValue: '记录编号 ID' } }
-            ]
+            values: HEADERS.map((stringValue) => ({ userEnteredValue: { stringValue } }))
           }]
         }]
       }]
@@ -196,27 +226,65 @@ export async function createHealthSpreadsheet(accessToken) {
   return data.spreadsheetId;
 }
 
-export async function appendRecordToSheet(spreadsheetId, record, accessToken) {
+function sheetsApi(spreadsheetId, accessToken) {
   const token = accessToken || getStoredAccessToken();
   if (!token) {
     throw new Error('Google 帐号未登录或 Access Token 已过期');
   }
 
-  const { timestamp, systolic, diastolic, heart_rate, category, notes, id } = sheetFields(record);
-  const body = JSON.stringify({ values: [[timestamp, systolic, diastolic, heart_rate, category, notes, id]] });
-  const base = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'血压心率记录 | Vitals'!`;
-  const request = async (path, options) => {
-    const response = await fetch(base + path, {
-      ...options,
+  return async (path, method, body) => {
+    const response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}${path}`, {
+      method,
+      body: body && JSON.stringify(body),
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message || '写入 Google Sheet 失败');
     return data;
   };
+}
 
-  const ids = (await request('G:G')).values || [];
-  const row = ids.findIndex(([cell]) => cell === id) + 1;
-  if (row) return request(`A${row}:G${row}?valueInputOption=USER_ENTERED`, { method: 'PUT', body });
-  return request('A:G:append?valueInputOption=USER_ENTERED', { method: 'POST', body });
+const range = (sheet, cells) => `/values/${encodeURIComponent(`'${sheet}'!${cells}`)}`;
+const asRow = (f) => [f.timestamp, f.systolic, f.diastolic, f.heart_rate, f.category, f.notes, f.id];
+
+export async function appendRecordToSheet(spreadsheetId, record, accessToken) {
+  const request = sheetsApi(spreadsheetId, accessToken);
+  const values = [asRow(sheetFields(record))];
+  const ids = (await request(range(MAIN_SHEET, 'G:G'))).values || [];
+  const row = ids.findIndex(([cell]) => cell === record.id) + 1;
+  if (row) return request(`${range(MAIN_SHEET, `A${row}:G${row}`)}?valueInputOption=USER_ENTERED`, 'PUT', { values });
+  return request(`${range(MAIN_SHEET, 'A:G')}:append?valueInputOption=USER_ENTERED`, 'POST', { values });
+}
+
+/** Copies the row to the second sheet before removing it, so a lost connection never loses it. */
+export async function moveRecordToDeletedSheet(spreadsheetId, record, accessToken) {
+  const request = sheetsApi(spreadsheetId, accessToken);
+  const append = (row) =>
+    request(`${range(DELETED_SHEET, 'A:H')}:append?valueInputOption=USER_ENTERED`, 'POST', { values: [row] });
+
+  const { sheets } = await request('?fields=sheets.properties(sheetId,title)');
+  if (!sheets.some((s) => s.properties.title === DELETED_SHEET)) {
+    await request(':batchUpdate', 'POST', { requests: [{ addSheet: { properties: { title: DELETED_SHEET } } }] });
+    await append(DELETED_HEADERS);
+  }
+
+  const gone = sheetFields(record);
+  const rows = (await request(range(MAIN_SHEET, 'A:G'))).values || [];
+  let index = rows.findIndex((r) => r[6] === gone.id);
+  if (index < 0) {
+    const reading = asRow(gone).slice(0, 4).join();
+    index = rows.map((r) => !r[6] && r.slice(0, 4).join() === reading).lastIndexOf(true);
+  }
+
+  const known = (await request(range(DELETED_SHEET, 'G:G'))).values || [];
+  if (!known.some(([cell]) => cell === gone.id)) {
+    const row = index < 0 ? asRow(gone) : Object.assign(Array(7).fill(''), rows[index], { 6: gone.id });
+    await append([...row, gone.deleted_at]);
+  }
+  if (index >= 0) {
+    const { sheetId } = sheets.find((s) => s.properties.title === MAIN_SHEET).properties;
+    await request(':batchUpdate', 'POST', {
+      requests: [{ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: index, endIndex: index + 1 } } }]
+    });
+  }
 }

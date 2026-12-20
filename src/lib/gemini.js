@@ -62,6 +62,13 @@ const DIA_WORDS = '第2个|第2项|第2|中间|低压|舒张压|低的';
 const PULSE_WORDS = '第3个|第3项|第3|最下面|下面|最下|脉搏|心率|心跳';
 const ALL_WORDS = `${SYS_WORDS}|${DIA_WORDS}|${PULSE_WORDS}`;
 
+/** Which of the three readings the words mention. */
+export function namedVitals(text) {
+  return Object.entries({ systolic: SYS_WORDS, diastolic: DIA_WORDS, heart_rate: PULSE_WORDS })
+    .filter(([, words]) => new RegExp(words).test(text))
+    .map(([key]) => key);
+}
+
 /**
  * Offline parser. Supports "高压/低压/心率", "第一个/第二个/第三个",
  * "上面/中间/下面", and three bare numbers in monitor order.

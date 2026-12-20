@@ -56,7 +56,7 @@ export async function getAllRecords() {
   const db = await initDB();
   const records = await db.getAllFromIndex(STORE_NAME, 'timestamp');
   // Sort descending (latest first)
-  return records.reverse();
+  return records.filter((r) => !r.deletedAt).reverse();
 }
 
 export async function markAsSynced(id) {
@@ -69,6 +69,20 @@ export async function markAsSynced(id) {
     await store.put(record);
   }
   await tx.done;
+}
+
+/** Hides a record, but keeps it until Google Sheets has heard that it was deleted. */
+export async function markAsDeleted(id) {
+  const db = await initDB();
+  const tx = db.transaction(STORE_NAME, 'readwrite');
+  const record = await tx.store.get(id);
+  if (record) await tx.store.put({ ...record, deletedAt: new Date().toISOString() });
+  await tx.done;
+}
+
+export async function getDeletedRecords() {
+  const db = await initDB();
+  return (await db.getAll(STORE_NAME)).filter((r) => r.deletedAt);
 }
 
 export async function deleteRecord(id) {

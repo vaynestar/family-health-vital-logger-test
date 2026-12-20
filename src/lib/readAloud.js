@@ -18,13 +18,21 @@ export function canReadAloud() {
 }
 
 export function stopReading() {
+  current = null;
   if (synth && (synth.speaking || synth.pending)) synth.cancel();
 }
 
-export function readAloud(text) {
+/** `onDone` runs after the last word, but not when the reading was stopped. */
+export function readAloud(text, onDone) {
   if (!canReadAloud()) return;
   stopReading();
-  current = new SpeechSynthesisUtterance(text);
+  const speech = new SpeechSynthesisUtterance(text);
+  current = speech;
+  speech.onend = () => {
+    if (current !== speech) return;
+    current = null;
+    onDone?.();
+  };
   current.lang = 'zh-CN';
   current.rate = 0.85;
   const voice = chineseVoice();
