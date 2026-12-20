@@ -8,11 +8,15 @@ import { Reading } from './HeroReadingCard.jsx';
 const dateKey = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-const highestOf = (list) =>
-  getBPCategory(Math.max(...list.map((r) => Number(r.systolic))), Math.max(...list.map((r) => Number(r.diastolic))));
+// A day takes the colour of its most worrying reading.
+const SEVERITY = ['normal', 'elevated', 'low', 'high1', 'high2'];
+const worstOf = (list) =>
+  list
+    .map((r) => getBPCategory(r.systolic, r.diastolic))
+    .reduce((a, b) => (SEVERITY.indexOf(b.level) > SEVERITY.indexOf(a.level) ? b : a));
 
 // One reading per level, only to draw the legend.
-const LEGEND = [[110, 70], [125, 70], [135, 70], [150, 70]].map(([s, d]) => getBPCategory(s, d));
+const LEGEND = [[80, 50], [110, 70], [125, 70], [135, 70], [150, 70]].map(([s, d]) => getBPCategory(s, d));
 
 export default function CalendarModal({ records, onBack }) {
   const today = new Date();
@@ -55,7 +59,7 @@ export default function CalendarModal({ records, onBack }) {
         {Array.from({ length: month.getDay() }, (_, i) => <span key={`empty-${i}`} />)}
         {Array.from({ length: daysInMonth }, (_, i) => {
           const key = dateKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
-          const category = byDate[key] && highestOf(byDate[key]);
+          const category = byDate[key] && worstOf(byDate[key]);
           const isSelected = key === selected;
           return (
             <button

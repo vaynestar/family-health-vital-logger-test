@@ -1,5 +1,3 @@
-import { GoogleGenAI, Type } from '@google/genai';
-
 const CN_DIGITS = {
   '零': 0, '〇': 0, '一': 1, '幺': 1, '二': 2, '两': 2, '三': 3, '四': 4,
   '五': 5, '六': 6, '七': 7, '八': 8, '九': 9
@@ -46,13 +44,16 @@ function validVital(key, value) {
   return value !== null && value !== '' && Number.isInteger(n) && n >= min && n <= max ? n : null;
 }
 
+// "补充吃过药了" means the note is "吃过药了", but "补充维生素" is a note itself.
+const NOTE_LEAD = /^(?:(?:然后|另外)?(?:我)?(?:还)?(?:要|想)?(?:补充(?!了|水|维|营养|钙|蛋白|体力|能量|电解质)|备注)(?:一下)?(?:是|说)?|然后|另外)[：:，,、\s]*/;
+
 /** Numbers that were not heard, or make no sense, become null. They are never guessed. */
 export function cleanVitals(data) {
   return {
     systolic: validVital('systolic', data?.systolic ?? null),
     diastolic: validVital('diastolic', data?.diastolic ?? null),
     heart_rate: validVital('heart_rate', data?.heart_rate ?? null),
-    notes: typeof data?.notes === 'string' ? data.notes.trim() : ''
+    notes: typeof data?.notes === 'string' ? data.notes.trim().replace(NOTE_LEAD, '') : ''
   };
 }
 
@@ -91,6 +92,7 @@ export function localExtractVitals(rawText) {
   const notes = text
     .replace(new RegExp(`(?:${ALL_WORDS})(?:的)?(?:数字|数)?(?:是|为)?`, 'g'), ' ')
     .replace(/\d{2,}|毫米汞柱|每分钟|mmHg|bpm/gi, ' ')
+    .replace(/(^|\D)1(?=[下点些直样般起定会])/g, '$1一') // "有一点头晕" is not a number
     .replace(/[，。！？、\s,.]+/g, ' ')
     .trim();
 
@@ -100,12 +102,20 @@ export function localExtractVitals(rawText) {
   };
 }
 
+const AI_WAIT_MS = 8000;
+
+/** Asks the AI first, and uses the offline parser when it fails or takes too long. */
 export async function parseSpeechTranscript(transcript, customApiKey = '') {
   if (!transcript || !transcript.trim()) {
     throw new Error('语音文本为空');
   }
 
   const cleanText = transcript.trim();
+  const tooSlow = new Promise((resolve) => setTimeout(resolve, AI_WAIT_MS, null));
+  return (await Promise.race([askAI(cleanText, customApiKey), tooSlow])) || localExtractVitals(cleanText);
+}
+
+async function askAI(cleanText, customApiKey) {
 
   // 1. Try Vercel Serverless Endpoint (/api/parse) first
   try {
@@ -132,6 +142,7 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
   const apiKey = (customApiKey || localStorage.getItem('gemini_api_key') || '').trim();
   if (apiKey) {
     try {
+      const { GoogleGenAI, Type } = await import('@google/genai'); // large, so only when needed
       const ai = new GoogleGenAI({ apiKey });
       const systemInstruction = `你是一个为长辈解析中文血压与心率口述语音的 AI 助手。
 长辈可能会说：
@@ -149,7 +160,7 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
 只返回结构化 JSON。`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         contents: `语音内容: "${cleanText}"`,
         config: {
           systemInstruction,
@@ -174,6 +185,5 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
     }
   }
 
-  // 3. Guaranteed Local Parser Fallback
-  return localExtractVitals(cleanText);
+  return null;
 }

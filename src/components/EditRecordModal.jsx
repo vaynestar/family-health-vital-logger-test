@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Mic, Square, Trash2 } from 'lucide-react';
 import { formatToDatetimeLocal, parseSpokenDate } from '../lib/dateParser.js';
 import { formatWhen } from '../lib/formatTime.js';
@@ -15,7 +15,10 @@ export default function EditRecordModal({ record, saveError, onBack, onSave, onD
   const [notes, setNotes] = useState(record.notes || '');
   const [when, setWhen] = useState(formatToDatetimeLocal(new Date(record.timestamp)));
   const [heardDate, setHeardDate] = useState('');
+  const [timeProblem, setTimeProblem] = useState('');
   const [askDelete, setAskDelete] = useState(false);
+
+  useEffect(() => setTimeProblem(''), [when]);
 
   const dateVoice = useDictation((text) => {
     setHeardDate(text);
@@ -36,6 +39,11 @@ export default function EditRecordModal({ record, saveError, onBack, onSave, onD
     const found = checkVitals(values);
     setProblems(found);
     if (Object.keys(found).length) return focusFirstProblem(found);
+    if (when && new Date(when) > new Date()) {
+      setTimeProblem('这个时间还没到，请再选一次');
+      document.getElementById('when').focus();
+      return;
+    }
     onSave({
       ...record,
       systolic: Number(values.systolic),
@@ -106,7 +114,8 @@ export default function EditRecordModal({ record, saveError, onBack, onSave, onD
           {dateVoice.error && <p role="alert" className="mt-1 text-base font-bold text-rec">{dateVoice.error}</p>}
 
           <label htmlFor="when" className="mb-2 mt-4 block text-lg">或者自己选日期和时间</label>
-          <input id="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="field" />
+          <input id="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-describedby={timeProblem ? 'when-problem' : undefined} className="field" />
+          {timeProblem && <p id="when-problem" role="alert" className="mt-2 text-lg font-bold text-rec">{timeProblem}</p>}
         </section>
 
         <NotesField value={notes} onChange={setNotes} />

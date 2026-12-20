@@ -6,8 +6,8 @@ import { checkVitals, focusFirstProblem, LevelTag, NotesField, Screen, VITALS, V
 
 const pick = (r) => ({ systolic: r.systolic ?? '', diastolic: r.diastolic ?? '', heart_rate: r.heart_rate ?? '' });
 
-/** What the phone says: the numbers it has, then what to do next. */
-function spokenCheck(values) {
+/** What the phone says: the numbers and note it has, then what to do next. */
+function spokenCheck(values, notes) {
   const problems = checkVitals(values);
   const numbers = VITALS.filter(({ key }) => values[key] !== '').map(({ key, name }) => `${name}${values[key]}`);
   const missing = VITALS.filter(({ key }) => values[key] === '').map(({ name }) => name);
@@ -16,7 +16,8 @@ function spokenCheck(values) {
   let next = '对吗？';
   if (missing.length) next = `没听清${missing.join('和')}，请填上。`;
   else if (wrong.length) next = `${wrong[0]}。`;
-  return `${numbers.join('，')}。${next}`;
+  const note = notes?.trim() ? `补充：${notes.trim()}。` : '';
+  return `${numbers.join('，')}。${note}${next}`;
 }
 
 /** `rounds` holds every reading of this sitting; the last one is the newest. */
@@ -32,7 +33,7 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
   );
 
   useEffect(() => {
-    readAloud(spokenCheck(pick(newest)));
+    readAloud(spokenCheck(pick(newest), newest.notes));
     return stopReading;
   }, []);
 
@@ -42,16 +43,19 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
     setSelected(index);
     setProblems({});
     let next;
+    let nextNotes;
     if (index === 'average') {
       const mean = (key) => Math.round(rounds.reduce((sum, r) => sum + Number(r[key]), 0) / rounds.length);
       next = { systolic: mean('systolic'), diastolic: mean('diastolic'), heart_rate: mean('heart_rate') };
-      setNotes(`${rounds.length}次测量的平均值`);
+      const said = new Set(rounds.map((r) => r.notes).filter(Boolean));
+      nextNotes = [`${rounds.length}次测量的平均值`, ...said].join('，');
     } else {
       next = pick(rounds[index]);
-      setNotes(rounds[index].notes || '');
+      nextNotes = rounds[index].notes || '';
     }
     setValues(next);
-    readAloud(spokenCheck(next));
+    setNotes(nextNotes);
+    readAloud(spokenCheck(next, nextNotes));
   };
 
   const ifValid = (action) => () => {
@@ -109,7 +113,7 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
       )}
 
       {canReadAloud() && (
-        <button type="button" onClick={() => readAloud(spokenCheck(values))} className="btn btn-plain mb-4">
+        <button type="button" onClick={() => readAloud(spokenCheck(values, notes))} className="btn btn-plain mb-4">
           <Volume2 className="h-7 w-7" strokeWidth={2.25} aria-hidden="true" />
           念给我听
         </button>

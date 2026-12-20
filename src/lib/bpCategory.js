@@ -3,6 +3,7 @@
  * - Normal (正常): Systolic < 120 AND Diastolic < 80
  * - Elevated (偏高 / 正常高值): Systolic 120-129 AND Diastolic < 80
  * - Stage 1 High (1级高血压): Systolic 130-139 OR Diastolic 80-89
+ * - Low (偏低): Systolic < 90 OR Diastolic < 60, unless the other number is high
  * - Stage 2 High (2级高血压): Systolic >= 140 OR Diastolic >= 90
  */
 
@@ -37,6 +38,16 @@ export function getBPCategory(systolic, diastolic) {
       plain: '偏高',
       tone: 'bg-warn text-ink',
       advice: '血压略偏高，建议少盐低脂饮食，注意休息。'
+    };
+  }
+
+  if (sys < 90 || dia < 60) {
+    return {
+      label: '血压偏低',
+      level: 'low',
+      plain: '偏低',
+      tone: 'bg-low text-white',
+      advice: '血压偏低。先坐一会儿，再量一次。起身要慢。如果头晕、没力气，请告诉家人或问医生。'
     };
   }
 

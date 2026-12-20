@@ -7,7 +7,7 @@ Tokens live in `tailwind.config.js`; shared classes in `src/index.css`; shared c
 ## Colour
 - `plate` #0e5578: the one main action on a screen, links, selection.
 - `rec` #b3221f: recording, errors, deleting. Never for an ordinary button.
-- `good` / `mild` / `warn` / `high`: reading levels, always with the word (正常, 稍高, 偏高, 很高).
+- `low` / `good` / `mild` / `warn` / `high`: reading levels, always with the word (偏低, 正常, 稍高, 偏高, 很高).
 - `ground` #f1f6f9, white panels, `line` borders, `ink` and `ink-soft` text.
 
 ## Type

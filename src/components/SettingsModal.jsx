@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
 import { Screen } from './ui.jsx';
-import { createHealthSpreadsheet, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets.js';
+import { APPS_SCRIPT, createHealthSpreadsheet, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets.js';
 
 export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved }) {
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -32,18 +32,8 @@ export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved
     onSaved();
   };
 
-  const appsScriptCode = `function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  if (sheet.getLastRow() == 0) {
-    sheet.appendRow(["测量时间 Date & Time", "收缩压/高压 Systolic (mmHg)", "舒张压/低压 Diastolic (mmHg)", "心率/脉搏 Heart Rate (BPM)", "血压状态 BP Status", "备注说明 Notes"]);
-  }
-  var data = JSON.parse(e.postData.contents);
-  sheet.appendRow([data.timestamp, data.systolic, data.diastolic, data.heart_rate, data.category, data.notes]);
-  return ContentService.createTextOutput("SUCCESS");
-}`;
-
   const handleCopyScript = () => {
-    navigator.clipboard.writeText(appsScriptCode);
+    navigator.clipboard.writeText(APPS_SCRIPT);
     setCopiedScript(true);
     setTimeout(() => setCopiedScript(false), 2000);
   };

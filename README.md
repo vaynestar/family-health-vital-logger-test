@@ -2,7 +2,7 @@
 
 专为长辈打造的极简语音血压（高压/低压）与心率（脉搏）记录 Progressive Web App (PWA)。
 
-采用 **Google Gemini 2.5 Flash** 智能解析普通话口述内容，支持本地 IndexedDB 离线存储，并可自动无缝同步至 **Google Drive 中的 Google Sheet**。
+采用 **Google Gemini 3.5 Flash-Lite** 智能解析普通话口述内容，支持本地 IndexedDB 离线存储，并可自动无缝同步至 **Google Drive 中的 Google Sheet**。
 
 ---
 
@@ -14,7 +14,7 @@
    - 140mmHg/90mmHg 临床血压标准自动评级，绿/黄/橙/红四色直观警示。
 2. **AI 语音识别与结构化提取 (Voice AI Parsing)**
    - 集成浏览器 Web Speech API (`lang = 'zh-CN'`) 实时听取普通话。
-   - 通过 **Google Gemini 2.5 Flash** 结构化提取 `systolic` (收缩压), `diastolic` (舒张压), `heart_rate` (心率), `notes` (服药/备注)。
+   - 通过 **Google Gemini 3.5 Flash-Lite** 结构化提取 `systolic` (收缩压), `diastolic` (舒张压), `heart_rate` (心率), `notes` (服药/备注)。
    - 提供确认与微调页面；没听清的数值会留空并提示补填，不会自动填默认值。
 3. **离线优先与 Google Drive 自动同步 (Offline-First & Google Sheets Sync)**
    - 无网络时自动保存在浏览器 IndexedDB。
@@ -56,6 +56,6 @@ npm run build
 
 - **Frontend**: React + Vite + Tailwind CSS + Lucide Icons + `vite-plugin-pwa`
 - **Voice Speech**: Web Speech API (`zh-CN`)
-- **AI Processing**: Google Gemini API (`gemini-2.5-flash`)
+- **AI Processing**: Google Gemini API (`gemini-3.5-flash-lite`)
 - **Database**: IndexedDB (`idb`) + Google Sheets API v4 (Google Identity Services GIS)
 - **Backend/API**: Vercel Serverless Function (`/api/parse.js`)

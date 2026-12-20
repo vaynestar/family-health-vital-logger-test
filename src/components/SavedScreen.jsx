@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { CircleCheck } from 'lucide-react';
 import { getBPCategory } from '../lib/bpCategory.js';
 import { readAloud, stopReading } from '../lib/readAloud.js';
@@ -6,6 +6,10 @@ import { LevelTag, Screen, VITALS } from './ui.jsx';
 
 export default function SavedScreen({ record, onDone }) {
   const category = getBPCategory(record.systolic, record.diastolic);
+
+  // The second half of a double tap on the save button lands on “知道了”.
+  const shownAt = useRef(Date.now());
+  const done = () => Date.now() - shownAt.current > 700 && onDone();
 
   useEffect(() => {
     readAloud('存好了。');
@@ -17,7 +21,7 @@ export default function SavedScreen({ record, onDone }) {
       title="这次的记录"
       onBack={onDone}
       footer={
-        <button type="button" onClick={onDone} className="btn btn-main min-h-[4.5rem] text-2xl">
+        <button type="button" onClick={done} className="btn btn-main min-h-[4.5rem] text-2xl">
           知道了
         </button>
       }
@@ -35,6 +39,8 @@ export default function SavedScreen({ record, onDone }) {
           </div>
         ))}
       </dl>
+
+      {record.notes && <p className="mt-4 break-words text-xl">补充：{record.notes}</p>}
 
       <p className="mt-5 flex items-center gap-3 text-xl font-bold">
         这次血压 <LevelTag category={category} className="text-xl" />

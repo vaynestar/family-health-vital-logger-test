@@ -40,6 +40,7 @@ export default function VoiceMicButton({
           </div>
         ))}
       </div>
+      <p className="mt-2 text-lg text-ink-soft">也可以接着说：“吃过药了”</p>
 
       <button
         type="button"

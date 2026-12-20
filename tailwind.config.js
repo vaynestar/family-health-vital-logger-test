@@ -11,6 +11,7 @@ export default {
         rec: { DEFAULT: '#b3221f', deep: '#8f1916', tint: '#fbe3e1' },
         // Reading levels. Always shown together with a word.
         good: '#17663f',
+        low: '#5b4a9c',
         mild: '#f6dd7a',
         warn: '#f3ac4b',
         high: '#b3221f',

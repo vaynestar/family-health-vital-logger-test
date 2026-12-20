@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { ArrowLeft, Mic, Minus, Plus, Square } from 'lucide-react';
 import { VITAL_RANGES } from '../lib/gemini.js';
+import { readAloud } from '../lib/readAloud.js';
 import { useDictation } from '../lib/useDictation.js';
 
 /** Full-screen step. Every one has the same "返回" in the same corner. */
@@ -138,7 +139,7 @@ function StepButton({ label, icon: Icon, ...props }) {
 }
 
 export function NotesField({ value, onChange }) {
-  const { listening, error, toggle } = useDictation(onChange);
+  const { listening, error, toggle } = useDictation(onChange, (text) => readAloud(`补充：${text}。`));
 
   return (
     <div>

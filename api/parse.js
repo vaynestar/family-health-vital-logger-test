@@ -20,6 +20,10 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Transcript string is required' });
     }
 
+    if (transcript.length > 500) {
+      return res.status(413).json({ error: 'Transcript is too long' });
+    }
+
     const rawApiKey = process.env.GEMINI_API_KEY || clientApiKey || '';
     const apiKey = rawApiKey.trim();
 
@@ -47,7 +51,7 @@ export default async function handler(req, res) {
 如果用户无额外说明，notes 必须返回空字符串 ""。只返回结构化 JSON。`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: `用户口述语音: "${transcript}"`,
       config: {
         systemInstruction,

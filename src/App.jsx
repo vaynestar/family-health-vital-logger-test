@@ -48,19 +48,19 @@ export default function App() {
 
   const sessionRef = useRef(null); // current listening session
   const syncingRef = useRef(false);
+  // A double tap must not save twice, or go back twice and leave the app.
+  const savingRef = useRef(false);
+  const openRef = useRef(false);
+  const closingRef = useRef(false);
 
   useEffect(() => {
     loadRecords().then(syncPendingRecords);
-
-    loadGoogleScripts().then(() => {
-      const clientId = localStorage.getItem('gdrive_client_id');
-      if (clientId) {
-        initGoogleOAuthClient(clientId, () => syncPendingRecords(), (err) => console.warn('OAuth error:', err));
-      }
-    }).catch((err) => console.warn('Google script load issue:', err));
+    connectGoogle();
 
     // The phone's own back button closes the open screen instead of the app.
     const handlePop = () => {
+      openRef.current = false;
+      closingRef.current = false;
       setScreen(null);
       setDraft(null);
       setSaveError('');
@@ -81,10 +81,15 @@ export default function App() {
   const openScreen = (name, data = {}) => {
     cancelListening();
     setSaveError('');
-    window.history.pushState({ screen: name }, '');
+    if (!openRef.current) window.history.pushState({ screen: name }, '');
+    openRef.current = true;
     setScreen({ name, ...data });
   };
-  const closeScreen = () => window.history.back();
+  const closeScreen = () => {
+    if (!openRef.current || closingRef.current) return;
+    closingRef.current = true;
+    window.history.back();
+  };
 
   // ---- Records and sync -------------------------------------------------
 
@@ -94,6 +99,15 @@ export default function App() {
     } catch (err) {
       console.error('Error loading IndexedDB records:', err);
     }
+  }
+
+  // Only families who chose the Google sign-in need Google's scripts.
+  function connectGoogle() {
+    const clientId = localStorage.getItem('gdrive_client_id');
+    if (!clientId) return;
+    loadGoogleScripts()
+      .then(() => initGoogleOAuthClient(clientId, () => syncPendingRecords(), (err) => console.warn('OAuth error:', err)))
+      .catch((err) => console.warn('Google script load issue:', err));
   }
 
   async function syncPendingRecords() {
@@ -122,6 +136,8 @@ export default function App() {
   }
 
   const handleSaveRecord = async (data) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     try {
       const saved = await saveRecord(data);
       setRounds([]);
@@ -131,13 +147,18 @@ export default function App() {
       setScreen({ name: 'saved', record: saved });
       await loadRecords();
       syncPendingRecords();
+      navigator.storage?.persist?.(); // asks the browser not to clear the records
     } catch (err) {
       console.error('Save failed:', err);
       setSaveError('没存上，请再按一次。还是不行，请找家人帮忙。');
+    } finally {
+      savingRef.current = false;
     }
   };
 
   const handleSaveEditedRecord = async (record) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     try {
       const saved = await updateRecord(record);
       setSaveError('');
@@ -147,6 +168,8 @@ export default function App() {
     } catch (err) {
       console.error('Update failed:', err);
       setSaveError('没存上，请再按一次。还是不行，请找家人帮忙。');
+    } finally {
+      savingRef.current = false;
     }
   };
 
@@ -194,6 +217,7 @@ export default function App() {
     session.finish = () => {
       if (session.done) return;
       session.done = true;
+      session.recognizer.abort(); // frees the microphone if the phone never ended it
       setIsListening(false);
       if (session.text.trim()) processTranscript(session.text);
       else setSpeechError(session.error || '没听到声音。请再按一次，大声一点说。');
@@ -260,11 +284,13 @@ export default function App() {
   // ---- Confirm screen ---------------------------------------------------
 
   const handleSayAgain = () => {
+    if (closingRef.current) return;
     closeScreen();
     handleStartListening();
   };
 
   const handleMeasureAgain = (values) => {
+    if (closingRef.current) return;
     const round = { ...values, at: Date.now() };
     setRounds((prev) => [...(draft ? prev : prev.slice(0, -1)), round]);
     closeScreen();
@@ -352,7 +378,10 @@ export default function App() {
           hasRecords={records.length > 0}
           onExportCSV={handleExportCSV}
           onBack={closeScreen}
-          onSaved={syncPendingRecords}
+          onSaved={() => {
+            connectGoogle();
+            syncPendingRecords();
+          }}
         />
       )}
     </div>

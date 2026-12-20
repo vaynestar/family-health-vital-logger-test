@@ -5,11 +5,55 @@
  * 2. Direct OAuth 2.0 GIS Client (Google Identity Services)
  */
 
+import { getBPCategory } from './bpCategory.js';
+
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
 
 let tokenClient = null;
 let gapiInited = false;
 let gsisInited = false;
+let scriptsPromise = null;
+
+const SHEET_LEVELS = {
+  low: '偏低 Low',
+  normal: '正常 Normal',
+  elevated: '正常高值 Elevated',
+  high1: '1级高血压 Stage 1 High',
+  high2: '2级高血压 Stage 2 High'
+};
+
+function sheetFields(record) {
+  return {
+    timestamp: new Date(record.timestamp).toLocaleString('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+    }),
+    systolic: record.systolic,
+    diastolic: record.diastolic,
+    heart_rate: record.heart_rate,
+    category: SHEET_LEVELS[getBPCategory(record.systolic, record.diastolic).level],
+    notes: record.notes || '',
+    id: record.id
+  };
+}
+
+/** The owner pastes this into Google Sheets. Column G holds the record id, so an edit replaces its own row. */
+export const APPS_SCRIPT = `function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  if (sheet.getLastRow() == 0) {
+    sheet.appendRow(["测量时间 Date & Time", "收缩压/高压 Systolic (mmHg)", "舒张压/低压 Diastolic (mmHg)", "心率/脉搏 Heart Rate (BPM)", "血压状态 BP Status", "备注说明 Notes", "记录编号 ID"]);
+  }
+  var data = JSON.parse(e.postData.contents);
+  var row = [data.timestamp, data.systolic, data.diastolic, data.heart_rate, data.category, data.notes, data.id];
+  var ids = sheet.getRange(1, 7, sheet.getLastRow(), 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    if (data.id && ids[i][0] === data.id) {
+      sheet.getRange(i + 1, 1, 1, 7).setValues([row]);
+      return ContentService.createTextOutput("SUCCESS");
+    }
+  }
+  sheet.appendRow(row);
+  return ContentService.createTextOutput("SUCCESS");
+}`;
 
 // -------------------------------------------------------------
 // 1. NO-LOGIN WEBHOOK SYNC (Google Apps Script)
@@ -20,38 +64,13 @@ export async function sendRecordViaWebhook(record, webhookUrl) {
     throw new Error('未配置 Google Apps Script Webhook URL');
   }
 
-  const sys = Number(record.systolic);
-  const dia = Number(record.diastolic);
-  let categoryText = '正常 Normal';
-  if (sys >= 140 || dia >= 90) categoryText = '2级高血压 Stage 2 High';
-  else if (sys >= 130 || dia >= 80) categoryText = '1级高血压 Stage 1 High';
-  else if (sys >= 120) categoryText = '正常高值 Elevated';
-
-  const formattedDate = new Date(record.timestamp).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  });
-
-  const payload = {
-    timestamp: formattedDate,
-    systolic: record.systolic,
-    diastolic: record.diastolic,
-    heart_rate: record.heart_rate,
-    category: categoryText,
-    notes: record.notes || ''
-  };
-
   await fetch(targetUrl, {
     method: 'POST',
     mode: 'no-cors',
     headers: {
       'Content-Type': 'text/plain;charset=utf-8',
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(sheetFields(record))
   });
 
   return true;
@@ -61,7 +80,7 @@ export async function sendRecordViaWebhook(record, webhookUrl) {
 // 2. OAUTH 2.0 GIS CLIENT
 // -------------------------------------------------------------
 export function loadGoogleScripts() {
-  return new Promise((resolve, reject) => {
+  scriptsPromise ||= new Promise((resolve, reject) => {
     if (!document.getElementById('google-gis-script')) {
       const scriptGis = document.createElement('script');
       scriptGis.id = 'google-gis-script';
@@ -97,6 +116,7 @@ export function loadGoogleScripts() {
       if (gsisInited) resolve();
     }
   });
+  return scriptsPromise;
 }
 
 export function initGoogleOAuthClient(clientId, onTokenReceived, onError) {
@@ -158,7 +178,8 @@ export async function createHealthSpreadsheet(accessToken) {
               { userEnteredValue: { stringValue: '舒张压/低压 Diastolic (mmHg)' } },
               { userEnteredValue: { stringValue: '心率/脉搏 Heart Rate (BPM)' } },
               { userEnteredValue: { stringValue: '血压状态 BP Status' } },
-              { userEnteredValue: { stringValue: '备注说明 Notes' } }
+              { userEnteredValue: { stringValue: '备注说明 Notes' } },
+              { userEnteredValue: { stringValue: '记录编号 ID' } }
             ]
           }]
         }]
@@ -181,33 +202,21 @@ export async function appendRecordToSheet(spreadsheetId, record, accessToken) {
     throw new Error('Google 帐号未登录或 Access Token 已过期');
   }
 
-  const formattedDate = new Date(record.timestamp).toLocaleString('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
-  });
+  const { timestamp, systolic, diastolic, heart_rate, category, notes, id } = sheetFields(record);
+  const body = JSON.stringify({ values: [[timestamp, systolic, diastolic, heart_rate, category, notes, id]] });
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'血压心率记录 | Vitals'!`;
+  const request = async (path, options) => {
+    const response = await fetch(base + path, {
+      ...options,
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || '写入 Google Sheet 失败');
+    return data;
+  };
 
-  const sys = Number(record.systolic);
-  const dia = Number(record.diastolic);
-  let categoryText = '正常 Normal';
-  if (sys >= 140 || dia >= 90) categoryText = '2级高血压 Stage 2 High';
-  else if (sys >= 130 || dia >= 80) categoryText = '1级高血压 Stage 1 High';
-  else if (sys >= 120) categoryText = '正常高值 Elevated';
-
-  const values = [[formattedDate, record.systolic, record.diastolic, record.heart_rate, categoryText, record.notes || '']];
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/'血压心率记录 | Vitals'!A:F:append?valueInputOption=USER_ENTERED`;
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ values })
-  });
-
-  if (!response.ok) {
-    const errData = await response.json();
-    throw new Error(errData.error?.message || '写入 Google Sheet 失败');
-  }
-
-  return await response.json();
+  const ids = (await request('G:G')).values || [];
+  const row = ids.findIndex(([cell]) => cell === id) + 1;
+  if (row) return request(`A${row}:G${row}?valueInputOption=USER_ENTERED`, { method: 'PUT', body });
+  return request('A:G:append?valueInputOption=USER_ENTERED', { method: 'POST', body });
 }

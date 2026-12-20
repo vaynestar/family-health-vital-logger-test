@@ -48,13 +48,15 @@ export function createSpeechRecognizer({ onResult, onError, onEnd, onStart }) {
 
   recognition.onerror = (event) => {
     console.warn('Speech recognition error:', event.error);
-    let userMsg = '语音识别遇到问题，请重试或手动输入';
+    let userMsg = '没听成。请再按一次，或者按数字填。';
     if (event.error === 'no-speech') {
-      userMsg = '未检测到声音，请重新点击大麦克风说话';
+      userMsg = '没听到声音。请再按一次，大声一点说。';
     } else if (event.error === 'audio-capture') {
-      userMsg = '未检测到麦克风，请检查麦克风权限';
-    } else if (event.error === 'not-allowed') {
-      userMsg = '麦克风权限被拒绝，请在浏览器中开启麦克风权限';
+      userMsg = '手机的麦克风用不了。请按数字填，或者找家人帮忙。';
+    } else if (event.error === 'network') {
+      userMsg = '现在没有网络，听不了说话。请按数字填。';
+    } else if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      userMsg = '手机没让用麦克风。请按数字填，或者找家人打开麦克风权限。';
     }
     if (onError) onError({ error: event.error, message: userMsg });
   };

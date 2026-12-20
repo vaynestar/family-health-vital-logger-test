@@ -10,55 +10,45 @@ export function parseSpokenDate(transcriptText, fallbackDate = new Date()) {
   }
 
   const text = convertChineseNumbers(transcriptText.trim());
-  let targetDate = new Date(fallbackDate.getTime());
-
   const now = new Date();
+  const target = new Date(fallbackDate.getTime());
 
-  // 1. Day offsets
-  if (text.includes('大前天')) {
-    targetDate.setDate(now.getDate() - 3);
-  } else if (text.includes('前天')) {
-    targetDate.setDate(now.getDate() - 2);
-  } else if (text.includes('昨天')) {
-    targetDate.setDate(now.getDate() - 1);
-  } else if (text.includes('今天')) {
-    targetDate.setDate(now.getDate());
-  } else {
-    // Check "N天前" e.g. "3天前"
-    const daysAgoMatch = text.match(/(\d+)\s*天前/);
-    if (daysAgoMatch) {
-      const days = parseInt(daysAgoMatch[1], 10);
-      targetDate.setDate(now.getDate() - days);
-    }
+  // 1. Day, counted back from today
+  const ago = text.match(/(\d+)\s*天前/);
+  let daysAgo = null;
+  if (text.includes('大前天')) daysAgo = 3;
+  else if (text.includes('前天')) daysAgo = 2;
+  else if (text.includes('昨天') || text.includes('昨晚')) daysAgo = 1;
+  else if (text.includes('今天') || text.includes('今早')) daysAgo = 0;
+  else if (ago) daysAgo = Number(ago[1]);
+  if (daysAgo !== null) target.setFullYear(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
+
+  // 2. Month and day e.g. "7月20日" or "7月20号". Readings are never in the future.
+  const monthDay = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
+  if (monthDay) {
+    const [month, day] = [Number(monthDay[1]) - 1, Number(monthDay[2])];
+    const year = now.getFullYear();
+    target.setFullYear(new Date(year, month, day) > now ? year - 1 : year, month, day);
   }
 
-  // 2. Month and Day e.g. "7月20日" or "7月20号"
-  const monthDayMatch = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
-  if (monthDayMatch) {
-    const month = parseInt(monthDayMatch[1], 10) - 1; // 0-indexed
-    const day = parseInt(monthDayMatch[2], 10);
-    targetDate.setMonth(month, day);
+  // 3. Time of day e.g. "8点", "8点半", "3点一刻", "8:30", "下午3点"
+  const time = text.match(/(\d{1,2})\s*[:：点]\s*(半|[一1三3]刻|\d{1,2})?/);
+  if (time) {
+    let hour = Number(time[1]);
+    const part = time[2] || '';
+    const minute = part === '半' ? 30 : part.endsWith('刻') ? (/[一1]/.test(part) ? 15 : 45) : Number(part);
+
+    if (/下午|傍晚|中午/.test(text) && hour < (text.includes('中午') ? 6 : 12)) hour += 12;
+    else if (/晚/.test(text)) {
+      if (hour < 5 || hour === 12) hour += hour === 12 ? 12 : 24; // after midnight is the next day
+      else if (hour < 12) hour += 12;
+    } else if (/夜/.test(text) && hour >= 6 && hour < 12) hour += 12;
+    else if (/早|上午|凌晨|夜/.test(text) && hour === 12) hour = 0;
+
+    target.setHours(hour, minute, 0, 0);
   }
 
-  // 3. Time of day e.g. "8点", "8:30", "15:00", "下午3点"
-  let isPM = text.includes('下午') || text.includes('晚上') || text.includes('傍晚');
-  let isAM = text.includes('早上') || text.includes('上午') || text.includes('早晨') || text.includes('清晨');
-
-  const timeMatch = text.match(/(\d{1,2})\s*[:点]\s*(\d{1,2})?|\s*(\d{1,2})\s*点/);
-  if (timeMatch) {
-    let hour = parseInt(timeMatch[1] || timeMatch[3], 10);
-    let minute = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
-
-    if (isPM && hour < 12) {
-      hour += 12;
-    } else if (isAM && hour === 12) {
-      hour = 0;
-    }
-
-    targetDate.setHours(hour, minute, 0, 0);
-  }
-
-  return targetDate;
+  return target;
 }
 
 /**
