@@ -12,6 +12,16 @@ export default function HistoryList({ records, pendingCount, isSyncing, syncErro
     <section>
       <h1 className="text-2xl font-bold">以前的记录</h1>
 
+      {pendingCount > 0 && (
+        <div className="mt-4 rounded-2xl bg-plate-tint px-4 py-3">
+          <p className="text-lg">手机里都存好了。还有 {pendingCount} 条没传给家人。</p>
+          {syncError && <p role="alert" className="mt-1 text-lg font-bold text-rec">{syncError}</p>}
+          <button type="button" onClick={onSync} disabled={isSyncing} className="btn btn-plain mt-3">
+            {isSyncing ? '正在传' : '现在传给家人'}
+          </button>
+        </div>
+      )}
+
       {records.length === 0 ? (
         <p className="mt-3 text-lg text-ink-soft">还没有记录。按下面的“记血压”，存好以后就能在这里看到。</p>
       ) : (
@@ -20,16 +30,6 @@ export default function HistoryList({ records, pendingCount, isSyncing, syncErro
             <CalendarDays className="h-7 w-7" aria-hidden="true" />
             按日历看
           </button>
-
-          {pendingCount > 0 && (
-            <div className="mt-4 rounded-2xl bg-plate-tint px-4 py-3">
-              <p className="text-lg">手机里都存好了。还有 {pendingCount} 条没传给家人。</p>
-              {syncError && <p role="alert" className="mt-1 text-lg font-bold text-rec">{syncError}</p>}
-              <button type="button" onClick={onSync} disabled={isSyncing} className="btn btn-plain mt-3">
-                {isSyncing ? '正在传' : '现在传给家人'}
-              </button>
-            </div>
-          )}
 
           <ul className="mt-4 divide-y-2 divide-line rounded-2xl border-2 border-line bg-white">
             {records.slice(0, shown).map((record) => (

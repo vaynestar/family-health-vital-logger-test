@@ -22,6 +22,7 @@ const SHEET_LEVELS = {
   high2: '2级高血压 Stage 2 High'
 };
 
+const SCRIPT_VERSION = 'VITALS_2'; // change this whenever APPS_SCRIPT changes
 const MAIN_SHEET = '血压心率记录 | Vitals';
 const DELETED_SHEET = '已删除 | Deleted';
 const HEADERS = ['测量时间 Date & Time', '收缩压/高压 Systolic (mmHg)', '舒张压/低压 Diastolic (mmHg)', '心率/脉搏 Heart Rate (BPM)', '血压状态 BP Status', '备注说明 Notes', '记录编号 ID'];
@@ -50,7 +51,11 @@ function sheetFields(record) {
  * own row and a delete moves it to the second sheet. Rows from before the id existed are matched
  * by time and readings when they are deleted.
  */
-export const APPS_SCRIPT = `function doPost(e) {
+export const APPS_SCRIPT = `function doGet() {
+  return ContentService.createTextOutput("${SCRIPT_VERSION}");
+}
+
+function doPost(e) {
   var book = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = book.getSheets()[0];
   if (sheet.getLastRow() == 0) {
@@ -96,6 +101,16 @@ function moveToDeleted(book, sheet, data) {
 // -------------------------------------------------------------
 // 1. NO-LOGIN WEBHOOK SYNC (Google Apps Script)
 // -------------------------------------------------------------
+/** True only when Google runs the current script. Older ones cannot answer, and cannot move deleted rows. */
+export async function isScriptCurrent(webhookUrl) {
+  try {
+    const response = await fetch(webhookUrl.trim(), { cache: 'no-store' });
+    return (await response.text()).trim() === SCRIPT_VERSION;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendRecordViaWebhook(record, webhookUrl) {
   const targetUrl = (webhookUrl || localStorage.getItem('gdrive_webhook_url') || '').trim();
   if (!targetUrl) {

@@ -109,6 +109,15 @@ export function localExtractVitals(rawText) {
   };
 }
 
+const FILLER = /^(?:好|对|是|的|了|吧|呢|啊|嗯|谢谢|说?完|没|就这样|这样|就|\s)+$/;
+
+/** What she said after the last number. The AI sometimes leaves this note out. */
+export function noteAfterNumbers(text) {
+  const [, rest] = convertChineseNumbers(text).match(/^.*\d{2,}(.*)$/s) || [];
+  const notes = rest ? localExtractVitals(rest).notes : '';
+  return FILLER.test(notes) ? '' : notes;
+}
+
 const AI_WAIT_MS = 8000;
 
 /** Asks the AI first, and uses the offline parser when it fails or takes too long. */
@@ -119,7 +128,9 @@ export async function parseSpeechTranscript(transcript, customApiKey = '') {
 
   const cleanText = transcript.trim();
   const tooSlow = new Promise((resolve) => setTimeout(resolve, AI_WAIT_MS, null));
-  return (await Promise.race([askAI(cleanText, customApiKey), tooSlow])) || localExtractVitals(cleanText);
+  const heard = await Promise.race([askAI(cleanText, customApiKey), tooSlow]);
+  if (!heard) return localExtractVitals(cleanText);
+  return { ...heard, notes: heard.notes || noteAfterNumbers(cleanText) };
 }
 
 async function askAI(cleanText, customApiKey) {

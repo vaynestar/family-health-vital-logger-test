@@ -16,7 +16,7 @@ import { saveRecord, updateRecord, getAllRecords, getDeletedRecords, deleteRecor
 import { parseSpeechTranscript, localExtractVitals } from './lib/gemini.js';
 import { isSpeechSupported, createSpeechRecognizer, joinSpeech } from './lib/speechRecognition.js';
 import { stopReading, unlockReading } from './lib/readAloud.js';
-import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, moveRecordToDeletedSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
+import { loadGoogleScripts, initGoogleOAuthClient, appendRecordToSheet, isScriptCurrent, moveRecordToDeletedSheet, sendRecordViaWebhook, getStoredAccessToken } from './lib/googleSheets.js';
 
 const ROUND_GAP_MS = 30 * 60 * 1000; // rounds further apart are separate measurements
 
@@ -127,8 +127,14 @@ export default function App() {
     try {
       let next;
       while ((next = (await getAllRecords()).find((r) => !r.synced) || (await getDeletedRecords())[0])) {
-        if (webhookUrl) await sendRecordViaWebhook(next, webhookUrl);
-        else if (!token) throw new Error('Google sign-in expired');
+        if (webhookUrl) {
+          // The answer to a sent record cannot be seen, so a delete waits for the right script.
+          if (next.deletedAt && !(await isScriptCurrent(webhookUrl))) {
+            setSyncError(navigator.onLine ? '删掉的记录还在表格里。请家人在“家人设置”里按“检查连接”。' : '没传成功，等有网络再试。');
+            return;
+          }
+          await sendRecordViaWebhook(next, webhookUrl);
+        } else if (!token) throw new Error('Google sign-in expired');
         else if (next.deletedAt) await moveRecordToDeletedSheet(sheetId, next, token);
         else await appendRecordToSheet(sheetId, next, token);
 

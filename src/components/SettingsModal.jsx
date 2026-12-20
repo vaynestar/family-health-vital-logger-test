@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
 import { Screen } from './ui.jsx';
-import { APPS_SCRIPT, createHealthSpreadsheet, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets.js';
+import { APPS_SCRIPT, createHealthSpreadsheet, isScriptCurrent, requestGoogleAccessToken, getStoredAccessToken } from '../lib/googleSheets.js';
 
 export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved }) {
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -12,6 +12,7 @@ export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [googleConnected, setGoogleConnected] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [check, setCheck] = useState(''); // '', 'checking', 'ok' or 'bad'
 
   useEffect(() => {
     setWebhookUrl(localStorage.getItem('gdrive_webhook_url') || '');
@@ -36,6 +37,13 @@ export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved
     navigator.clipboard.writeText(APPS_SCRIPT);
     setCopiedScript(true);
     setTimeout(() => setCopiedScript(false), 2000);
+  };
+
+  const handleCheck = async () => {
+    setCheck('checking');
+    const ok = await isScriptCurrent(webhookUrl);
+    setCheck(ok ? 'ok' : 'bad');
+    if (ok && webhookUrl.trim() === localStorage.getItem('gdrive_webhook_url')) onSaved(); // sends what was waiting
   };
 
   const handleGoogleLogin = () => {
@@ -98,9 +106,28 @@ export default function SettingsModal({ hasRecords, onExportCSV, onBack, onSaved
             id="webhook-url"
             label="Webhook 链接"
             value={webhookUrl}
-            onChange={edit(setWebhookUrl)}
+            onChange={(e) => {
+              edit(setWebhookUrl)(e);
+              setCheck('');
+            }}
             placeholder="https://script.google.com/…/exec"
           />
+          {webhookUrl.trim() && (
+            <button type="button" onClick={handleCheck} disabled={check === 'checking'} className="btn btn-plain mt-3 text-lg">
+              {check === 'checking' ? '正在检查' : '检查连接'}
+            </button>
+          )}
+          <div role="status">
+            {check === 'ok' && <p className="mt-3 text-lg font-bold text-good">连接正常，代码是最新的。</p>}
+            {check === 'bad' && (
+              <div className="mt-3 text-lg">
+                <p className="font-bold text-rec">连不上，或者表格里的代码还是旧的。</p>
+                <p className="mt-1">
+                  请先复制上面的代码，贴到 Apps Script 里换掉旧的，存好。再按 Deploy → Manage deployments → 铅笔，Version 选 New version，按 Deploy。“Who has access”要选 Anyone。
+                </p>
+              </div>
+            )}
+          </div>
         </section>
 
         <section>
