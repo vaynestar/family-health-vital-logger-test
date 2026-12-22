@@ -1,19 +1,30 @@
 const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-/** "今天 上午8:05", "昨天 下午3:20", "12月8日 上午9:00" */
-export function formatWhen(value) {
-  const d = new Date(value);
+const WEEKDAYS = '日一二三四五六';
+
+/** "今天 12月22日", "12月8日", "2025年12月8日" */
+function dayName(d) {
   const now = new Date();
   const daysAgo = Math.round((dayStart(now) - dayStart(d)) / 86400000);
-
   let day = `${d.getMonth() + 1}月${d.getDate()}日`;
   if (d.getFullYear() !== now.getFullYear()) day = `${d.getFullYear()}年${day}`;
-  if (daysAgo === 0) day = '今天';
-  if (daysAgo === 1) day = '昨天';
-  if (daysAgo === 2) day = '前天';
-
-  return `${day} ${formatClock(d)}`;
+  const near = ['今天', '昨天', '前天'][daysAgo];
+  return near ? `${near} ${day}` : day;
 }
+
+/** "今天 12月22日 上午8:05" */
+export function formatWhen(value) {
+  const d = new Date(value);
+  return `${dayName(d)} ${formatClock(d)}`;
+}
+
+/** "今天 12月22日 星期二", for the day headings in the history. */
+export function formatDay(value) {
+  const d = new Date(value);
+  return `${dayName(d)} 星期${WEEKDAYS[d.getDay()]}`;
+}
+
+export const sameDay = (a, b) => dayStart(new Date(a)) === dayStart(new Date(b));
 
 export function formatClock(value) {
   const d = new Date(value);

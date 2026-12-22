@@ -21,11 +21,14 @@ export function useDictation(onText, onDone, { reply = false } = {}) {
   const cancel = () => sessionRef.current?.cancel();
   useEffect(() => cancel, []);
 
-  /** `quiet` hides problems when the phone started listening by itself. */
-  const start = (quiet = false) => {
+  /**
+   * `quiet` hides problems when the phone started listening by itself.
+   * `overSpeech` keeps the phone talking, so she can answer before it has finished.
+   */
+  const start = (quiet = false, overSpeech = false) => {
     active?.cancel();
     setError('');
-    stopReading();
+    if (!overSpeech) stopReading();
     if (!quiet) unlockReading();
     if (!isSpeechSupported()) {
       if (!quiet) setError('这个手机浏览器听不了说话，请打字');
@@ -41,6 +44,7 @@ export function useDictation(onText, onDone, { reply = false } = {}) {
       setListening(false);
     };
     session.cancel = () => !session.done && close();
+    session.extend = () => !session.done && !session.text && finishIn(REPLY_WAIT_MS);
     session.finish = () => {
       if (session.done) return;
       close();
@@ -88,5 +92,9 @@ export function useDictation(onText, onDone, { reply = false } = {}) {
     start();
   };
 
-  return { listening, error, toggle, start, cancel };
+  const isOn = () => Boolean(sessionRef.current && !sessionRef.current.done);
+  /** Gives her the full time to answer, counted from now. */
+  const extend = () => sessionRef.current?.extend?.();
+
+  return { listening, error, toggle, start, cancel, isOn, extend };
 }

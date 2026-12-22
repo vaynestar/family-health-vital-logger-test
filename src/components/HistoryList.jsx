@@ -1,12 +1,23 @@
 import React, { useState } from 'react';
 import { CalendarDays, Settings } from 'lucide-react';
-import { formatWhen } from '../lib/formatTime.js';
+import { formatClock, formatDay, formatWhen, sameDay } from '../lib/formatTime.js';
 import { Reading } from './HeroReadingCard.jsx';
 
-const PAGE = 5;
+const DAYS = 3; // she measures about three times a day
+
+function byDay(records) {
+  const days = [];
+  for (const record of records) {
+    const last = days[days.length - 1];
+    if (last && sameDay(last[0].timestamp, record.timestamp)) last.push(record);
+    else days.push([record]);
+  }
+  return days;
+}
 
 export default function HistoryList({ records, pendingCount, isSyncing, syncError, onSync, onEditRecord, onOpenCalendar, onOpenSettings }) {
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(DAYS);
+  const days = byDay(records);
 
   return (
     <section>
@@ -31,28 +42,36 @@ export default function HistoryList({ records, pendingCount, isSyncing, syncErro
             按日历看
           </button>
 
-          <ul className="mt-4 divide-y-2 divide-line rounded-2xl border-2 border-line bg-white">
-            {records.slice(0, shown).map((record) => (
-              <li key={record.id} className="px-4 py-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-lg text-ink-soft">{formatWhen(record.timestamp)}</span>
-                  <button
-                    type="button"
-                    onClick={() => onEditRecord(record)}
-                    aria-label={`改一改${formatWhen(record.timestamp)}的记录`}
-                    className="-mr-2 min-h-[3.5rem] min-w-[3.5rem] rounded-xl px-3 text-lg font-bold text-plate underline decoration-2 underline-offset-4"
-                  >
-                    改一改
-                  </button>
-                </div>
-                <Reading record={record} />
-                {record.notes && <p className="mt-2 break-words text-lg">{record.notes}</p>}
-              </li>
-            ))}
-          </ul>
+          {days.slice(0, shown).map((day) => (
+            <section key={day[0].timestamp} aria-label={formatDay(day[0].timestamp)} className="mt-5">
+              <h2 className="mb-2 flex items-baseline justify-between gap-2 text-xl font-bold">
+                {formatDay(day[0].timestamp)}
+                <span className="shrink-0 text-base font-normal text-ink-soft">{day.length} 次</span>
+              </h2>
+              <ul className="divide-y-2 divide-line rounded-2xl border-2 border-line bg-white">
+                {day.map((record) => (
+                  <li key={record.id} className="px-4 py-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-lg font-bold text-ink-soft">{formatClock(record.timestamp)}</span>
+                      <button
+                        type="button"
+                        onClick={() => onEditRecord(record)}
+                        aria-label={`改一改${formatWhen(record.timestamp)}的记录`}
+                        className="-mr-2 min-h-[3.5rem] min-w-[3.5rem] rounded-xl px-3 text-lg font-bold text-plate underline decoration-2 underline-offset-4"
+                      >
+                        改一改
+                      </button>
+                    </div>
+                    <Reading record={record} />
+                    {record.notes && <p className="mt-2 break-words text-lg">{record.notes}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
 
-          {records.length > shown && (
-            <button type="button" onClick={() => setShown(shown + 10)} className="btn btn-plain mt-4">
+          {days.length > shown && (
+            <button type="button" onClick={() => setShown(shown + 7)} className="btn btn-plain mt-4">
               再看更早的
             </button>
           )}

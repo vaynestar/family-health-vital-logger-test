@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Mic, Volume2 } from 'lucide-react';
+import { Check, Clock, Mic, Volume2 } from 'lucide-react';
 import { getBPCategory } from '../lib/bpCategory.js';
 import { canReadAloud, readAloud, stopReading } from '../lib/readAloud.js';
-import { readReply } from '../lib/reply.js';
+import { formatToDatetimeLocal, parseSpokenDate } from '../lib/dateParser.js';
+import { formatWhen } from '../lib/formatTime.js';
+import { readReply, stripEcho } from '../lib/reply.js';
 import { useDictation } from '../lib/useDictation.js';
+import WhenField, { FUTURE, isFuture } from './WhenField.jsx';
 import { checkVitals, focusFirstProblem, LevelTag, NotesField, Screen, VITALS, VitalsFields } from './ui.jsx';
 
 const pick = (r) => ({ systolic: r.systolic ?? '', diastolic: r.diastolic ?? '', heart_rate: r.heart_rate ?? '' });
@@ -23,6 +26,10 @@ function spokenCheck(values, notes) {
   return `${numbers.join('，')}。${level}${note}${next}`;
 }
 
+// iPhones stop reading aloud when the microphone opens, so there she answers after it has finished.
+const TALK_OVER = !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+const ECHO_RETRIES = 3;
+
 const WHICH_IS_WRONG = '哪个不对？请说正确的数，比如：高压145。';
 
 /** `rounds` holds every reading of this sitting; the last one is the newest. */
@@ -37,28 +44,82 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
     )
   );
 
-  // She can answer "对吗？" out loud: "对" saves, a number corrects, and the phone checks again.
+  const [when, setWhen] = useState(''); // empty means "now"
+  const [changingWhen, setChangingWhen] = useState(false);
+  const [whenProblem, setWhenProblem] = useState('');
+
+  // She can answer "对吗？" out loud, even while the phone is still reading:
+  // "对" saves, a number or a time corrects, and the phone checks again.
   const [question, setQuestion] = useState('');
   const [heard, setHeard] = useState('');
+  const [speaking, setSpeaking] = useState(false);
   const askedRef = useRef({});
   const unclearRef = useRef(0);
-  const reply = useDictation(setHeard, (text) => handleReply(text), { reply: true });
+  const spokenRef = useRef(''); // what the phone is saying
+  const echoOfRef = useRef(''); // filtered out of this listening only, because it began while the phone talked
+  const herWordsRef = useRef(false);
+  const speakingRef = useRef(false);
+  const echoRef = useRef(0);
 
-  const ask = (text, { asked = {}, show = text, listen = true } = {}) => {
+  const setSpeakingNow = (on) => {
+    speakingRef.current = on;
+    setSpeaking(on);
+  };
+  const mine = (text) => (echoOfRef.current ? stripEcho(text, echoOfRef.current) : text.trim());
+
+  const reply = useDictation(
+    (text) => {
+      const words = mine(text);
+      if (!words) return;
+      herWordsRef.current = true;
+      if (speakingRef.current) {
+        stopReading(); // she is talking, so the phone stops
+        setSpeakingNow(false);
+      }
+      setHeard(words);
+    },
+    (text) => {
+      const words = mine(text);
+      if (words) return handleReply(words);
+      // Only the phone's own voice was heard. Keep listening for her.
+      if (echoRef.current++ < ECHO_RETRIES) listen(speakingRef.current, true);
+    },
+    { reply: true }
+  );
+
+  const listen = (overSpeech = false, retry = false) => {
+    if (!retry) echoRef.current = 0;
+    setHeard('');
+    herWordsRef.current = false;
+    echoOfRef.current = overSpeech ? spokenRef.current : '';
+    reply.start(true, overSpeech);
+  };
+
+  const ask = (text, { asked = {}, show = text, listen: wait = true } = {}) => {
     reply.cancel();
     askedRef.current = asked;
     setQuestion(show);
-    const next = () => {
-      if (!listen) return;
-      setHeard('');
-      reply.start(true);
-    };
-    if (canReadAloud()) readAloud(text, next);
-    else if (show) next();
+    setHeard('');
+    if (!canReadAloud()) {
+      setSpeakingNow(false);
+      if (show && wait) listen();
+      return;
+    }
+    spokenRef.current = text;
+    setSpeakingNow(true);
+    readAloud(text, () => {
+      setSpeakingNow(false);
+      if (!wait) return;
+      // Keep listening if the microphone is still open, so the start of her answer is not cut off.
+      if (reply.isOn()) reply.extend();
+      else listen();
+    });
+    if (wait && TALK_OVER) listen(true);
   };
   const askCheck = (v, n, lead = '') => ask(lead + spokenCheck(v, n), { show: lead });
   const quiet = () => {
     stopReading();
+    setSpeakingNow(false);
     reply.cancel();
     setQuestion('');
   };
@@ -79,6 +140,13 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
     } else if (answer.type === 'yes') {
       if (complete) save();
       else askCheck(values, notes);
+    } else if (answer.type === 'when') {
+      const parsed = parseSpokenDate(text, new Date(when || Date.now()));
+      if (isFuture(parsed)) return ask('这个时间还没到。是什么时候量的？', { asked: askedRef.current });
+      if (Math.abs(parsed - new Date(when || Date.now())) < 60000) return ask('是几点量的？比如：早上8点。');
+      setWhen(formatToDatetimeLocal(parsed));
+      setWhenProblem('');
+      askCheck(values, notes, `改好了。时间是${formatWhen(parsed)}。`);
     } else if (answer.type === 'howMuch') {
       ask(`${VITALS.find(({ key }) => key === answer.key).name}应该是多少？`, { asked: { key: answer.key } });
     } else if (answer.type === 'which') {
@@ -132,7 +200,15 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
   };
 
   const complete = Object.keys(checkVitals(values)).length === 0;
-  const save = ifValid((v) => onSave({ ...v, timestamp: new Date().toISOString() }));
+  const save = () => {
+    if (isFuture(when)) {
+      quiet();
+      setChangingWhen(true);
+      setWhenProblem(FUTURE);
+      return;
+    }
+    ifValid((v) => onSave({ ...v, timestamp: when ? new Date(when).toISOString() : new Date().toISOString() }))();
+  };
 
   return (
     <Screen
@@ -141,17 +217,7 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
       footer={
         <>
           {saveError && <p role="alert" className="text-lg font-bold text-rec">{saveError}</p>}
-          {(reply.listening || question) && (
-            <div aria-live="polite" className="rounded-2xl bg-plate-tint px-4 py-2 text-lg font-bold">
-              {question && <p>{question}</p>}
-              {reply.listening && (
-                <p className="flex items-center gap-2 text-rec">
-                  <Mic className="h-6 w-6 shrink-0" aria-hidden="true" />
-                  {heard ? `听到：${heard}` : question ? '我在听，请说' : '我在听，请说“对”或“不对”'}
-                </p>
-              )}
-            </div>
-          )}
+          <VoiceStatus speaking={speaking} listening={reply.listening} question={question} heard={heard} />
           <button
             type="button"
             onClick={save}
@@ -208,6 +274,41 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
         </p>
       )}
 
+      <div className="mt-5 rounded-2xl border-2 border-line bg-white px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-lg">
+            <span className="block text-ink-soft">量的时间</span>
+            <span className="font-bold">{when ? formatWhen(when) : `现在，${formatWhen(new Date())}`}</span>
+          </p>
+          {!changingWhen && (
+            <button
+              type="button"
+              onClick={() => {
+                quiet();
+                setChangingWhen(true);
+                if (!when) setWhen(formatToDatetimeLocal(new Date()));
+              }}
+              className="flex min-h-[3.5rem] shrink-0 items-center gap-1.5 rounded-xl bg-plate-tint px-4 text-lg font-bold text-plate"
+            >
+              <Clock className="h-6 w-6" aria-hidden="true" />
+              改时间
+            </button>
+          )}
+        </div>
+        {changingWhen && (
+          <div className="mt-4 border-t-2 border-line pt-4">
+            <WhenField
+              value={when}
+              onChange={(value) => {
+                setWhen(value);
+                setWhenProblem('');
+              }}
+              problem={whenProblem}
+            />
+          </div>
+        )}
+      </div>
+
       <div className="mt-5">
         <NotesField value={notes} onChange={setNotes} />
       </div>
@@ -222,5 +323,29 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
         </button>
       )}
     </Screen>
+  );
+}
+
+/** Says plainly whether the phone is talking, listening, or waiting for a tap. */
+function VoiceStatus({ speaking, listening, question, heard }) {
+  if (!speaking && !listening && !question) return null;
+  const tone = listening && !speaking ? 'bg-rec-tint text-rec-deep' : 'bg-plate-tint text-plate';
+  return (
+    <div aria-live="polite" className={`rounded-2xl px-4 py-2.5 text-lg font-bold ${tone}`}>
+      {question && <p className="text-ink">{question}</p>}
+      {speaking ? (
+        <p className="flex items-center gap-2">
+          <Volume2 className="h-7 w-7 shrink-0 animate-pulse" aria-hidden="true" />
+          {TALK_OVER && listening ? '正在念。想改的话，可以直接说' : '正在念给您听，请听完再说'}
+        </p>
+      ) : listening ? (
+        <p className="flex items-center gap-2">
+          <Mic className="h-7 w-7 shrink-0 animate-pulse" aria-hidden="true" />
+          {heard ? `听到：${heard}` : '我在听，请说“对”，或者说正确的数'}
+        </p>
+      ) : (
+        <p className="text-ink-soft">没在听。想改的话，按“不对，我来改”</p>
+      )}
+    </div>
   );
 }

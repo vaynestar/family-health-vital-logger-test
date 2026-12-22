@@ -1,5 +1,32 @@
 import { cleanVitals, convertChineseNumbers, localExtractVitals, namedVitals } from './gemini.js';
 
+// A day or a clock time. "今天" or "早上" alone changes nothing.
+const TIME_WORDS = /[昨前]天|昨晚|\d+\s*[点号]|\d+\s*月|\d+\s*天前/;
+const tokens = (text) => convertChineseNumbers(text).replace(/[\s，。！？、,.：:“”"]/g, '').match(/\d+|./g) || [];
+
+/**
+ * The microphone can hear the phone reading aloud. Keeps only her words: what comes after the
+ * last word that matches what the phone was saying.
+ */
+export function stripEcho(heard, spoken) {
+  const said = tokens(spoken || '');
+  const words = tokens(heard);
+  let at = 0;
+  let mineFrom = 0;
+  let matched = 0;
+  words.forEach((word, i) => {
+    const found = said.indexOf(word, at);
+    if (found >= 0 && found - at <= 4) {
+      at = found + 1;
+      mineFrom = i + 1;
+      matched += 1;
+    }
+  });
+  // A word or two in common is chance ("高压145"), not the phone's voice.
+  return words.slice(matched >= 3 ? mineFrom : 0).join('');
+}
+
+
 const KEYS = ['systolic', 'diastolic', 'heart_rate'];
 // A stray 嗯 or 啊 is not a yes, because a yes saves the reading.
 const YES = /^(?=.*[对队是好错确以题改存])(?:嗯|啊|对|队|是|的|了|好|没错|没有错|正确|可以|没问题|不用改|都|存起来|存|保存)+$/;
@@ -19,6 +46,7 @@ export function readReply(raw, values, asked = {}) {
     return ' ';
   });
   const named = namedVitals(text);
+  if (!named.length && TIME_WORDS.test(text)) return { type: 'when' }; // "昨天晚上8点量的"
   const numbers = (text.match(/\d+/g) || []).map(Number).filter((n) => n >= 30 && n <= 260);
   const missing = KEYS.filter((key) => values[key] === '');
   const deniedKeys = KEYS.filter((key) => denied.includes(Number(values[key])));

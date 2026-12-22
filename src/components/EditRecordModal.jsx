@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Mic, Square, Trash2 } from 'lucide-react';
-import { formatToDatetimeLocal, parseSpokenDate } from '../lib/dateParser.js';
-import { formatWhen } from '../lib/formatTime.js';
-import { useDictation } from '../lib/useDictation.js';
+import { Check, Trash2 } from 'lucide-react';
+import { formatToDatetimeLocal } from '../lib/dateParser.js';
+import WhenField, { FUTURE, isFuture } from './WhenField.jsx';
 import { checkVitals, focusFirstProblem, NotesField, Screen, VitalsFields } from './ui.jsx';
 
 export default function EditRecordModal({ record, saveError, onBack, onSave, onDelete }) {
@@ -14,33 +13,18 @@ export default function EditRecordModal({ record, saveError, onBack, onSave, onD
   const [problems, setProblems] = useState({});
   const [notes, setNotes] = useState(record.notes || '');
   const [when, setWhen] = useState(formatToDatetimeLocal(new Date(record.timestamp)));
-  const [heardDate, setHeardDate] = useState('');
   const [timeProblem, setTimeProblem] = useState('');
   const [askDelete, setAskDelete] = useState(false);
 
   useEffect(() => setTimeProblem(''), [when]);
-
-  const dateVoice = useDictation((text) => {
-    setHeardDate(text);
-    const parsed = parseSpokenDate(text, new Date(when || Date.now()));
-    if (!Number.isNaN(parsed.getTime())) setWhen(formatToDatetimeLocal(parsed));
-  });
-
-  const setDaysAgo = (days) => {
-    const time = new Date(when || Date.now());
-    const day = new Date();
-    day.setDate(day.getDate() - days);
-    day.setHours(time.getHours(), time.getMinutes());
-    setWhen(formatToDatetimeLocal(day));
-  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const found = checkVitals(values);
     setProblems(found);
     if (Object.keys(found).length) return focusFirstProblem(found);
-    if (when && new Date(when) > new Date()) {
-      setTimeProblem('这个时间还没到，请再选一次');
+    if (isFuture(when)) {
+      setTimeProblem(FUTURE);
       document.getElementById('when').focus();
       return;
     }
@@ -78,45 +62,7 @@ export default function EditRecordModal({ record, saveError, onBack, onSave, onD
           }}
         />
 
-        <section>
-          <h2 className="text-lg font-bold">什么时候量的？</h2>
-          <p aria-live="polite" className="mb-3 text-xl font-bold text-plate">{when ? formatWhen(when) : '请选时间'}</p>
-
-          <div className="grid grid-cols-3 gap-2">
-            {['今天', '昨天', '前天'].map((name, days) => (
-              <button
-                key={name}
-                type="button"
-                onClick={() => setDaysAgo(days)}
-                className="min-h-[3.5rem] rounded-xl bg-plate-tint text-lg font-bold text-plate active:bg-line"
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={dateVoice.toggle}
-            aria-pressed={dateVoice.listening}
-            className={`btn mt-3 ${dateVoice.listening ? 'btn-danger' : 'btn-plain'}`}
-          >
-            {dateVoice.listening ? (
-              <Square className="h-6 w-6 fill-current" aria-hidden="true" />
-            ) : (
-              <Mic className="h-7 w-7" aria-hidden="true" />
-            )}
-            {dateVoice.listening ? '说完了，按这里' : '用说的改时间'}
-          </button>
-          <p aria-live="polite" className="mt-2 text-base text-ink-soft">
-            {heardDate ? `听到：${heardDate}` : '比如说：“昨天早上8点”'}
-          </p>
-          {dateVoice.error && <p role="alert" className="mt-1 text-base font-bold text-rec">{dateVoice.error}</p>}
-
-          <label htmlFor="when" className="mb-2 mt-4 block text-lg">或者自己选日期和时间</label>
-          <input id="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-describedby={timeProblem ? 'when-problem' : undefined} className="field" />
-          {timeProblem && <p id="when-problem" role="alert" className="mt-2 text-lg font-bold text-rec">{timeProblem}</p>}
-        </section>
+        <WhenField value={when} onChange={setWhen} problem={timeProblem} />
 
         <NotesField value={notes} onChange={setNotes} />
       </form>
