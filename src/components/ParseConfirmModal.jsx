@@ -26,11 +26,11 @@ function spokenCheck(values, notes) {
   return `${numbers.join('，')}。${level}${note}${next}`;
 }
 
-// iPhones stop reading aloud when the microphone opens, so there she answers after it has finished.
-const TALK_OVER = !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-const ECHO_RETRIES = 3;
+const AFTER_SPEECH_MS = 400;
+const ECHO_RETRIES = 2;
 
-const WHICH_IS_WRONG = '哪个不对？请说正确的数，比如：高压145。';
+// Never end with the example: her answer would match the end of the phone's own sentence.
+const WHICH_IS_WRONG = '哪个不对？比如说：高压145。请说正确的数。';
 
 /** `rounds` holds every reading of this sitting; the last one is the newest. */
 export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, onMeasureAgain }) {
@@ -48,81 +48,76 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
   const [changingWhen, setChangingWhen] = useState(false);
   const [whenProblem, setWhenProblem] = useState('');
 
-  // She can answer "对吗？" out loud, even while the phone is still reading:
-  // "对" saves, a number or a time corrects, and the phone checks again.
+  // She answers "对吗？" out loud once the phone has finished: "对" saves, a number or a time
+  // corrects, and the phone checks again. The microphone stays shut while the phone talks,
+  // or it would hear the phone. She can tap to stop the phone and speak at once.
   const [question, setQuestion] = useState('');
   const [heard, setHeard] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const askedRef = useRef({});
   const unclearRef = useRef(0);
-  const spokenRef = useRef(''); // what the phone is saying
-  const echoOfRef = useRef(''); // filtered out of this listening only, because it began while the phone talked
-  const herWordsRef = useRef(false);
-  const speakingRef = useRef(false);
+  const spokenRef = useRef(''); // the phone's last sentence, in case its end is heard
   const echoRef = useRef(0);
+  const waitRef = useRef(null);
 
-  const setSpeakingNow = (on) => {
-    speakingRef.current = on;
-    setSpeaking(on);
-  };
-  const mine = (text) => (echoOfRef.current ? stripEcho(text, echoOfRef.current) : text.trim());
+  const mine = (text) => stripEcho(text, spokenRef.current);
 
   const reply = useDictation(
     (text) => {
       const words = mine(text);
-      if (!words) return;
-      herWordsRef.current = true;
-      if (speakingRef.current) {
-        stopReading(); // she is talking, so the phone stops
-        setSpeakingNow(false);
-      }
-      setHeard(words);
+      if (words) setHeard(words);
     },
     (text) => {
       const words = mine(text);
       if (words) return handleReply(words);
-      // Only the phone's own voice was heard. Keep listening for her.
-      if (echoRef.current++ < ECHO_RETRIES) listen(speakingRef.current, true);
+      // Only the end of the phone's own sentence was heard. Keep listening for her.
+      if (echoRef.current++ < ECHO_RETRIES) listen(true);
     },
     { reply: true }
   );
 
-  const listen = (overSpeech = false, retry = false) => {
+  const listen = (retry = false) => {
+    clearTimeout(waitRef.current);
     if (!retry) echoRef.current = 0;
     setHeard('');
-    herWordsRef.current = false;
-    echoOfRef.current = overSpeech ? spokenRef.current : '';
-    reply.start(true, overSpeech);
+    reply.start(true);
+  };
+  const stopTalking = () => {
+    clearTimeout(waitRef.current);
+    stopReading();
+    setSpeaking(false);
   };
 
   const ask = (text, { asked = {}, show = text, listen: wait = true } = {}) => {
+    stopTalking();
     reply.cancel();
     askedRef.current = asked;
     setQuestion(show);
     setHeard('');
     if (!canReadAloud()) {
-      setSpeakingNow(false);
+      spokenRef.current = '';
       if (show && wait) listen();
       return;
     }
     spokenRef.current = text;
-    setSpeakingNow(true);
+    setSpeaking(true);
     readAloud(text, () => {
-      setSpeakingNow(false);
-      if (!wait) return;
-      // Keep listening if the microphone is still open, so the start of her answer is not cut off.
-      if (reply.isOn()) reply.extend();
-      else listen();
+      setSpeaking(false);
+      // A short pause, so the end of the phone's voice has died away.
+      if (wait) waitRef.current = setTimeout(listen, AFTER_SPEECH_MS);
     });
-    if (wait && TALK_OVER) listen(true);
+  };
+  const interrupt = () => {
+    stopTalking();
+    listen();
   };
   const askCheck = (v, n, lead = '') => ask(lead + spokenCheck(v, n), { show: lead });
   const quiet = () => {
-    stopReading();
-    setSpeakingNow(false);
+    stopTalking();
     reply.cancel();
     setQuestion('');
   };
+  useEffect(() => () => clearTimeout(waitRef.current), []);
 
   function handleReply(text) {
     const answer = readReply(text, values, askedRef.current);
@@ -217,7 +212,7 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
       footer={
         <>
           {saveError && <p role="alert" className="text-lg font-bold text-rec">{saveError}</p>}
-          <VoiceStatus speaking={speaking} listening={reply.listening} question={question} heard={heard} />
+          <VoiceStatus speaking={speaking} listening={reply.listening} question={question} heard={heard} onInterrupt={interrupt} />
           <button
             type="button"
             onClick={save}
@@ -327,17 +322,23 @@ export default function ParseConfirmModal({ rounds, saveError, onSave, onBack, o
 }
 
 /** Says plainly whether the phone is talking, listening, or waiting for a tap. */
-function VoiceStatus({ speaking, listening, question, heard }) {
+function VoiceStatus({ speaking, listening, question, heard, onInterrupt }) {
   if (!speaking && !listening && !question) return null;
-  const tone = listening && !speaking ? 'bg-rec-tint text-rec-deep' : 'bg-plate-tint text-plate';
+  const tone = listening ? 'bg-rec-tint text-rec-deep' : 'bg-plate-tint text-plate';
   return (
     <div aria-live="polite" className={`rounded-2xl px-4 py-2.5 text-lg font-bold ${tone}`}>
       {question && <p className="text-ink">{question}</p>}
       {speaking ? (
-        <p className="flex items-center gap-2">
-          <Volume2 className="h-7 w-7 shrink-0 animate-pulse" aria-hidden="true" />
-          {TALK_OVER && listening ? '正在念。想改的话，可以直接说' : '正在念给您听，请听完再说'}
-        </p>
+        <>
+          <p className="flex items-center gap-2">
+            <Volume2 className="h-7 w-7 shrink-0 animate-pulse" aria-hidden="true" />
+            正在念给您听，念完就可以说
+          </p>
+          <button type="button" onClick={onInterrupt} className="btn btn-plain mt-2 min-h-[3.5rem] text-lg">
+            <Mic className="h-6 w-6" aria-hidden="true" />
+            不用念了，我要说
+          </button>
+        </>
       ) : listening ? (
         <p className="flex items-center gap-2">
           <Mic className="h-7 w-7 shrink-0 animate-pulse" aria-hidden="true" />

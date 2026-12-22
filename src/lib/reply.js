@@ -4,28 +4,23 @@ import { cleanVitals, convertChineseNumbers, localExtractVitals, namedVitals } f
 const TIME_WORDS = /[昨前]天|昨晚|\d+\s*[点号]|\d+\s*月|\d+\s*天前/;
 const tokens = (text) => convertChineseNumbers(text).replace(/[\s，。！？、,.：:“”"]/g, '').match(/\d+|./g) || [];
 
+const ASKING = /^(?:对吗|对不对|好吗|是吗)$/;
+
 /**
- * The microphone can hear the phone reading aloud. Keeps only her words: what comes after the
- * last word that matches what the phone was saying.
+ * The last words of the phone's own voice can reach the microphone when it opens
+ * ("…对吗" + "不对，高压145"). Drops them from the start of what was heard.
+ * Two words count only when they are the question itself: "心率" can be her answer
+ * to "…还是心率？".
  */
 export function stripEcho(heard, spoken) {
-  const said = tokens(spoken || '');
   const words = tokens(heard);
-  let at = 0;
-  let mineFrom = 0;
-  let matched = 0;
-  words.forEach((word, i) => {
-    const found = said.indexOf(word, at);
-    if (found >= 0 && found - at <= 4) {
-      at = found + 1;
-      mineFrom = i + 1;
-      matched += 1;
-    }
-  });
-  // A word or two in common is chance ("高压145"), not the phone's voice.
-  return words.slice(matched >= 3 ? mineFrom : 0).join('');
+  const said = tokens(spoken || '');
+  for (let k = Math.min(words.length, said.length); k >= 2; k--) {
+    const tail = said.slice(-k).join('');
+    if (words.slice(0, k).join('') === tail && (k >= 3 || ASKING.test(tail))) return words.slice(k).join('');
+  }
+  return words.join('');
 }
-
 
 const KEYS = ['systolic', 'diastolic', 'heart_rate'];
 // A stray 嗯 or 啊 is not a yes, because a yes saves the reading.

@@ -26,6 +26,8 @@ export function useDictation(onText, onDone, { reply = false } = {}) {
    * `overSpeech` keeps the phone talking, so she can answer before it has finished.
    */
   const start = (quiet = false, overSpeech = false) => {
+    // Listening the phone began by itself never takes the microphone from one she began.
+    if (quiet && active && !active.quiet) return;
     active?.cancel();
     setError('');
     if (!overSpeech) stopReading();
@@ -35,7 +37,7 @@ export function useDictation(onText, onDone, { reply = false } = {}) {
       return;
     }
 
-    const session = { text: '', error: '', done: false };
+    const session = { text: '', error: '', done: false, quiet };
     const close = () => {
       session.done = true;
       clearTimeout(session.timer);
